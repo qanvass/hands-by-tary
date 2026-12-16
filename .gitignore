@@ -5,3 +5,11 @@ link-key.json
 *.log
 # Our own checking notes; not part of the project.
 review/
+# Recordings are private. Never commit them.
+*.webm
+*.mp4
+*.mov
+*.mkv
+*.wav
+*.mp3
+*.m4a

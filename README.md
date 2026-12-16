@@ -115,6 +115,21 @@ We want other coders to make her better. Good places to start:
 
 Read [CONTRIBUTING.md](CONTRIBUTING.md) first. Using an AI coding tool? Open this folder in it and ask it to use the `hands-by-tary` skill, in `skills/hands-by-tary/SKILL.md`.
 
+## Where her hands came from
+
+Tary's hands were working inside Secrettary, in private use, before this project was public and before OpenAI launched Skydive on December 14, 2026. These dates come from Secrettary's private project records.
+
+| Date | What was added |
+|---|---|
+| October 24, 2026 | Tary gets her own computer in the cloud to work on |
+| November 16, 2026 | Her hands on an Android phone: read the screen, tap, type, scroll and open apps |
+| November 29, 2026 | Her signature hand as the pointer, on the phone and the web |
+| November 30, 2026 | Her hands on a Windows PC: mouse, keyboard and the real buttons in a window |
+| December 14, 2026 | On the PC, a live view of the screen and talking with her while she works |
+| December 16, 2026 | Hands by Tary is released for everyone |
+
+Hands by Tary is independent. It is not made by, or connected with, OpenAI.
+
 ## From Secrettary
 
 <img src="docs/tary.png" alt="Tary" width="140" align="right">
