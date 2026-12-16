@@ -1,0 +1,133 @@
+# Hands by Tary
+
+**Say it, and she nails it.**
+
+Tary's hands on your own Windows PC. Tell her what you want out loud, or type one job, and she works the mouse, keyboard, apps and web pages while you watch her hand move.
+
+![Tary's hand](extension/icons/tary-hand-64.png)
+
+Hands by Tary is open for other coders to help build. See [Help build her](#help-build-her).
+
+## What she can do
+
+- Talk with you while looking at the same screen, and change course when you do
+- Open apps and websites, click, type, scroll, drag and use keyboard shortcuts
+- Read a window's real buttons and switches from Windows, not only by eye
+- Work pages in Chrome through a small extension
+- Wake to "Hey Tary" (optional)
+
+## Set up
+
+You need Windows 10 or 11, [Node 22 or newer](https://nodejs.org), and your own Gemini API key. Gemini may charge for use.
+
+```powershell
+npm install
+npm run build
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+```
+
+Put your key in `.env`, then:
+
+```powershell
+npm run talk
+```
+
+For web pages in Chrome, run `npm run pair`, open `chrome://extensions`, turn on Developer mode, choose **Load unpacked** and pick the `extension` folder.
+
+One typed job: `node dist/hands.js --goal "Open Notepad and type hello"`. Waiting for "Hey Tary": `npm run listen` (needs Windows' English speech recognizer).
+
+## Stopping her
+
+Press Escape twice. That is the surest way: it works even when the internet does not.
+
+You can also move your mouse, say "stop", say "that's all", or close her window. After "stop", or after you take the mouse, she waits until you ask for something or say "go".
+
+A few things to know:
+
+- A tiny nudge of the mouse is ignored. Move it clearly.
+- If your hand only brushed the mouse and it is still again, she may look once more and do that one step if nothing on the screen changed.
+- "Stop" has to be heard and understood first, so it can take a moment, and a press that already happened stays.
+- While she speaks, her own voice coming out of your speakers is filtered out. Talk at a normal volume to be let through; headphones help.
+
+## What she leaves to you
+
+Sending, paying, buying, deleting, signing in, passwords, card numbers, and the browser's Allow or Block questions. With the extension on, she does not press or type on the bank, payment, password and account-security sites on her list.
+
+Before she clicks or presses Enter, she asks Windows what is really there, so a Delete button is left to you even if she took it for something else. If the check itself fails, she does not press. If it works but the spot has no name, she may. Typing stops if you press Escape twice, move the mouse, use the keyboard, or another window comes to the front; what is already typed stays. In talk mode, speaking over her drops the steps she had lined up.
+
+These checks are not perfect, so stay nearby while she works, and do not use her where a wrong press would do real harm. What they cannot catch:
+
+- A button that gives Windows no name, such as a plain icon, a game or a drawn picture.
+- Button names in languages other than English.
+- A web form or app that sends when you press Enter in an ordinary box with no hint in its name.
+- Words on a web page, in a document, or played out loud that try to give her orders. She is told to ignore them, but a model can be fooled.
+- A change in the last moment between her check and her press.
+- Sites missing from her list. It is a list of well-known sites, not protection for your whole PC, and it works only in Chrome with the extension on. With several Chrome windows open she works only in the one in front, where the page can be checked.
+
+## Your privacy
+
+- While she works, pictures of **your whole desktop, on every monitor**, go to Google Gemini, whatever is showing: other windows, notifications, even a bank page. Close what you do not want seen. In talk mode your microphone goes there too.
+- She is also sent the title of the window in front, the names of its buttons, and in Chrome the page's address (without the part after "?") and the titles of your open tabs.
+- With an ElevenLabs key, the words she says go to ElevenLabs to be spoken.
+- "Hey Tary" listens on your PC; only a second or two that sounds like her name is sent to Gemini to check. When it is her name, talk mode starts and pictures of your desktop and your microphone go to Gemini right away, before you ask for anything.
+- Typed jobs save their pictures and result in `%LOCALAPPDATA%\HandsByTary\runs`, and stay there until you delete them. Talks save no pictures or sound.
+- The normal log lists the kinds of steps, not your typed text. `result.json` holds your request and her own words about it, which can repeat private things. `HOME_HANDS_LOG_DETAIL=1` adds your request, names and addresses to the log, for tracking down a problem. Treat the whole folder as private.
+- Short tips she writes about how a website works are kept in `site_routes.json` in the same place, and go back to Gemini when she is on that site again. Delete the file to forget them.
+- The extension and her hands share a secret file, `extension\link-key.json`. A program running as you could read it, so do not copy or share it. To replace it, run `npm run pair` again and reload the extension; to switch the link off, delete the file and remove the extension.
+- Nothing is sent to the makers of this project.
+
+## Help build her
+
+We want other coders to make her better. Good places to start:
+
+- The safety limits listed above, starting with button names in other languages
+- Steadier clicks on web pages that move or load slowly
+- Faster simple requests, like "scroll down" or "go back"
+- An on-screen Stop button
+- Other languages, and instructions that do not call every user "he"
+- Mac and Linux
+
+Read [CONTRIBUTING.md](CONTRIBUTING.md) first. Using an AI coding tool? Open this folder in it and ask it to use the `hands-by-tary` skill, in `skills/hands-by-tary/SKILL.md`.
+
+## From Secrettary
+
+<img src="docs/tary.png" alt="Tary" width="140" align="right">
+
+Hands by Tary comes from **Secrettary**, home of Tary, an AI personal and executive assistant for life and business. Her hands are one part of what she does. Secrettary is in beta, and these features are in her, not in this project.
+
+**Open to approved accounts now**
+
+- Live face-to-face video calls in the browser
+- A phone line she answers
+- Text and WhatsApp
+- Email, calendar and reminders
+- Documents and PDFs
+- Research with sources
+- Memory that follows you across calls, texts and the browser
+- Chess, game and market coaching
+- Approval cards before actions that matter, and separate accounts
+
+**Early access**
+
+- Android phone app and Wear OS watch app
+- Meta Quest headset
+- Camera watch
+- Creative studio for pictures and short videos
+
+**Private beta**
+
+- Google TV, smart displays and speakers
+- Chrome side panel
+- Hands on your computer and phone
+- Front door greeter
+- Lights, heat and switches
+- Tesla connection
+- Meeting briefs
+- Invoices and payment links
+- Tary Works, a studio that builds apps and websites while you talk
+
+## Licence
+
+The code and documents are under the [Apache License 2.0](LICENSE). Use them, change them and build on them, including in products you sell. The names and Tary's pictures are not under that licence: see [PICTURES.md](PICTURES.md). Libraries are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+Changes are in [CHANGELOG.md](CHANGELOG.md). To report a safety problem, see [SECURITY.md](SECURITY.md).

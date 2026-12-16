@@ -1,0 +1,7 @@
+node_modules/
+dist/
+.env
+link-key.json
+*.log
+# Our own checking notes; not part of the project.
+review/
