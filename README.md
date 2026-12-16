@@ -1,32 +1,58 @@
-# Hands by Tary
+<p align="center">
+  <img src="docs/banner.png" alt="Hands by Tary. Say it, and she nails it." width="100%">
+</p>
 
-**Say it, and she nails it.**
+<p align="center">
+  <a href="https://github.com/qanvass/hands-by-tary/actions/workflows/test.yml"><img src="https://github.com/qanvass/hands-by-tary/actions/workflows/test.yml/badge.svg" alt="Build and test"></a>
+</p>
+
+<p align="center">
+  <a href="#set-up"><b>Set up</b></a> &nbsp;·&nbsp;
+  <a href="#stopping-her"><b>Stopping her</b></a> &nbsp;·&nbsp;
+  <a href="#your-privacy"><b>Your privacy</b></a> &nbsp;·&nbsp;
+  <a href="#help-build-her"><b>Help build her</b></a>
+</p>
+
+# Hands by Tary
 
 Tary's hands on your own Windows PC. Tell her what you want out loud, or type one job, and she works the mouse, keyboard, apps and web pages while you watch her hand move.
 
-![Tary's hand](extension/icons/tary-hand-64.png)
-
-Hands by Tary is open for other coders to help build. See [Help build her](#help-build-her).
+> [!NOTE]
+> This is a **community preview** for Windows. Stay nearby while she works. You bring your own API key, and it stays on your PC.
 
 ## What she can do
 
-- Talk with you while looking at the same screen, and change course when you do
-- Open apps and websites, click, type, scroll, drag and use keyboard shortcuts
-- Read a window's real buttons and switches from Windows, not only by eye
-- Work pages in Chrome through a small extension
-- Wake to "Hey Tary" (optional)
+<table>
+  <tr>
+    <td width="33%" valign="top"><img src="docs/icons/talk.svg" alt="" width="48"><br><b>Talks with you</b><br>Speak normally while she looks at the same screen. She changes course when you do.</td>
+    <td width="33%" valign="top"><img src="docs/icons/mouse.svg" alt="" width="48"><br><b>Uses the mouse and keyboard</b><br>Clicks, types, scrolls, drags and uses shortcuts, with her own hand as the pointer.</td>
+    <td width="33%" valign="top"><img src="docs/icons/apps.svg" alt="" width="48"><br><b>Opens apps and websites</b><br>Say the name. Wake her with "Hey Tary" if you like.</td>
+  </tr>
+  <tr>
+    <td valign="top"><img src="docs/icons/screen.svg" alt="" width="48"><br><b>Reads real buttons</b><br>Windows tells her what buttons and switches are there, so she works by more than sight.</td>
+    <td valign="top"><img src="docs/icons/web.svg" alt="" width="48"><br><b>Works pages in Chrome</b><br>A small extension helps her find and press things on a web page.</td>
+    <td valign="top"><img src="docs/icons/stop.svg" alt="" width="48"><br><b>Stops for you</b><br>Escape twice, your mouse, or "stop". Sending, paying and deleting are left to you.</td>
+  </tr>
+</table>
 
 ## Set up
 
 You need Windows 10 or 11, [Node 22 or newer](https://nodejs.org), and your own Gemini API key. Gemini may charge for use.
 
 ```powershell
+git clone https://github.com/qanvass/hands-by-tary.git
+cd hands-by-tary
 npm install
 npm run build
 if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 ```
 
-Put your key in `.env`, then:
+Make a key at [Google AI Studio](https://aistudio.google.com/apikey) and put it in the `.env` file. For her spoken voice, you can add your own ElevenLabs key and voice id too.
+
+> [!IMPORTANT]
+> Your keys are like passwords. `.env` is set to stay off GitHub: never paste a key into an issue, a chat or the code.
+
+Then:
 
 ```powershell
 npm run talk

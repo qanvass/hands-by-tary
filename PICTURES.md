@@ -2,7 +2,7 @@
 
 The Apache License 2.0 in this project covers the code and documents. These are not under it, and Secrettary keeps all rights to them:
 
-- Tary's portrait: `docs/tary.png`
+- Tary's portrait and the banner: `docs/tary.png` and `docs/banner.png`
 - Her hand picture and icons: `extension/icons` and `scripts/home_desktop/home_hands_cursor.png`
 - The names "Tary", "Hands by Tary" and "Secrettary"
 
