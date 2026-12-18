@@ -14,7 +14,8 @@ import { denormalize } from "../cloud_computer/policy.js";
 /** Screenshots sent to her eyes are scaled to this width (coordinates are 0-1000, so scale is free). */
 export const SHOT_MAX_WIDTH = 1440;
 /** Live-view frames (streaming hands): smaller than a screenshot, sent about once a second. */
-export const FRAME_MAX_WIDTH = 1280;
+export const FRAME_MAX_WIDTH = 1024;
+const FRAME_JPEG_QUALITY = 60;
 
 type Answer = { id?: number; ok?: boolean; error?: string; png?: string; ready?: boolean; width?: number; height?: number };
 
@@ -351,6 +352,20 @@ export async function openWindowsDesktop(
     /** Her 0-1000 grid to a pixel: the same sum a click uses, so what is asked about is what is pressed. */
     const point = (x: number, y: number) => ({ x: denormalize(x, width), y: denormalize(y, height) });
 
+    /** Short-lived single-use cache populated by `observe` so frame + elements + foreground(true) run in one parallel C# call. */
+    let observed: { at: number; jpg?: string; elements?: string; foreground?: string } | null = null;
+    const takeObserved = <K extends "jpg" | "elements" | "foreground">(key: K): string | undefined => {
+        if (!observed) return undefined;
+        if (Date.now() - observed.at > 500) {
+            observed = null;
+            return undefined;
+        }
+        const val = observed[key];
+        if (val !== undefined) delete observed[key];
+        if (observed.jpg === undefined && observed.elements === undefined && observed.foreground === undefined) observed = null;
+        return val;
+    };
+
     // A new job: forget any earlier Escape-twice stop.
     await ask("reset").catch(() => undefined);
     const width = ready.width;
@@ -361,21 +376,26 @@ export async function openWindowsDesktop(
         width,
         height,
         async click(x, y, button = "left") {
+            observed = null;
             await ask("click", { x, y, button, count: 1 });
         },
         async doubleClick(x, y) {
+            observed = null;
             await ask("click", { x, y, button: "left", count: 2 });
         },
         async move(x, y) {
             await ask("move", { x, y });
         },
         async drag(x1, y1, x2, y2) {
+            observed = null;
             await ask("drag", { x: x1, y: y1, x2, y2 });
         },
         async mouseDown(x, y) {
+            observed = null;
             await ask("down", { x, y });
         },
         async mouseUp(x, y) {
+            observed = null;
             await ask("up", { x, y });
         },
         typeText,
@@ -396,9 +416,11 @@ export async function openWindowsDesktop(
             }
         },
         async press(keys) {
+            observed = null;
             await ask("press", { keys: canonicalKeys(keys) });
         },
         async scroll(x, y, direction, pixels) {
+            observed = null;
             await ask("scroll", { x, y, direction, pixels });
         },
         async wait(seconds) {
@@ -411,11 +433,22 @@ export async function openWindowsDesktop(
             const a = await ask("screenshot", { maxW: SHOT_MAX_WIDTH });
             return new Uint8Array(Buffer.from(String(a.png || ""), "base64"));
         },
+        async prefetchObserve(opts = {}) {
+            const a = (await ask("observe", { maxW: FRAME_MAX_WIDTH, quality: FRAME_JPEG_QUALITY, max: opts.maxElements ?? 60, timeoutMs: opts.timeoutMs ?? 800 }, 8000)) as Answer & {
+                jpg?: string;
+                elements?: string;
+                foreground?: string;
+            };
+            observed = { at: Date.now(), jpg: String(a.jpg || ""), elements: String(a.elements || ""), foreground: String(a.foreground || "") };
+        },
         async frame() {
-            const a = (await ask("frame", { maxW: FRAME_MAX_WIDTH, quality: 70 }, 8000)) as Answer & { jpg?: string };
+            const cached = takeObserved("jpg");
+            if (cached !== undefined) return new Uint8Array(Buffer.from(cached, "base64"));
+            const a = (await ask("frame", { maxW: FRAME_MAX_WIDTH, quality: FRAME_JPEG_QUALITY }, 8000)) as Answer & { jpg?: string };
             return new Uint8Array(Buffer.from(String(a.jpg || ""), "base64"));
         },
         async settle(minMs, maxMs) {
+            observed = null;
             await ask("settle", { minMs, maxMs }, maxMs + 3000).catch(() => new Promise((r) => setTimeout(r, 250)));
         },
         async elementAt(x, y) {
@@ -423,10 +456,13 @@ export async function openWindowsDesktop(
             return String(a.element || "");
         },
         async elements(max = 60, timeoutMs?: number) {
+            const cached = takeObserved("elements");
+            if (cached !== undefined) return cached;
             const a = (await ask("elements", { max, timeoutMs }, 8000)) as Answer & { elements?: string };
             return String(a.elements || "");
         },
         async useControl(index, action, text, name) {
+            observed = null;
             const a = (await ask("use", { index, action, text, name }, 10000)) as Answer & { did?: string };
             if (a.did !== "click_and_type") return String(a.did || "done");
             // The helper clicked the box and selected what was in it. The text goes in piece by piece, so he can break in.
@@ -435,6 +471,11 @@ export async function openWindowsDesktop(
             return "clicked and typed";
         },
         async foreground(look = false) {
+            // Only read-only looks may reuse a prefetched foreground; typing guards always ask Windows live.
+            if (look) {
+                const cached = takeObserved("foreground");
+                if (cached !== undefined) return cached;
+            }
             const a = (await ask("foreground", look ? { look: true } : {})) as Answer & { foreground?: string };
             return String(a.foreground || "");
         },
@@ -477,8 +518,9 @@ export async function openWindowsDesktop(
             // The id comes from Windows' own list, never from her words, and no shell reads it.
             // Asked last: reading the list can take seconds, and he may have stopped her meanwhile.
             await mayAct();
+            observed = null;
             await begun(spawn("explorer.exe", [`shell:AppsFolder\\${app.id}`], { stdio: "ignore", detached: true, windowsHide: true }));
-            await new Promise((r) => setTimeout(r, 1200));
+            await ask("settle", { minMs: 250, maxMs: 1200 }, 4000).catch(() => new Promise((r) => setTimeout(r, 400)));
             return `opened ${app.name}. Look at the next picture before doing anything in it; some apps take a few seconds to appear.`;
         },
         async pause() {

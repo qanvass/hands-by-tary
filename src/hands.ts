@@ -70,11 +70,13 @@ async function doJob(id: string, goal: string, prior: HomeRun | null, resume: bo
         }
         onLog(line);
     };
-    const pc = await openWindowsDesktop({ log });
     // In Chrome, a job reads and presses pages through her own extension too (HOME_HANDS_PAGE_LINK_KEY).
     // Not when he said yes to a stopped step: then she presses that one thing as Windows shows it.
     const pageKey = resume ? null : readPageLinkKey();
-    const pageLink = pageKey ? await openPageLink(pageKey, log) : null;
+    const [pc, pageLink] = await Promise.all([
+        openWindowsDesktop({ log }),
+        pageKey ? openPageLink(pageKey, log) : Promise.resolve(null),
+    ]);
     const desktop = pageLink ? withPageLink(pc, pageLink, log) : pc;
     try {
         let run: HomeRun;
@@ -111,18 +113,26 @@ async function talk(): Promise<number> {
             /* ignore */
         }
     };
-    const pc = await openWindowsDesktop({ log });
-    // In Chrome she works pages through her own extension when it is paired (HOME_HANDS_PAGE_LINK_KEY).
+    // Start Windows hands, Chrome page link, and microphone/speakers in parallel so talk mode opens immediately.
     const pageKey = readPageLinkKey();
-    const pageLink = pageKey ? await openPageLink(pageKey, log) : null;
+    const [pcRes, pageRes, earsRes] = await Promise.allSettled([
+        openWindowsDesktop({ log }),
+        pageKey ? openPageLink(pageKey, log) : Promise.resolve(null),
+        openEars({ log }),
+    ]);
+    const pc = pcRes.status === "fulfilled" ? pcRes.value : null;
+    const pageLink = pageRes.status === "fulfilled" ? pageRes.value : null;
+    const ears = earsRes.status === "fulfilled" ? earsRes.value : null;
+    if (!pc) {
+        ears?.close();
+        pageLink?.close();
+        throw (pcRes as PromiseRejectedResult).reason;
+    }
     const desktop = pageLink ? withPageLink(pc, pageLink, log) : pc;
-    let ears;
-    try {
-        ears = await openEars({ log });
-    } catch (err: any) {
+    if (!ears) {
         pageLink?.close();
         desktop.close();
-        console.log(`\nTALK could not start: ${String(err?.message || err)}`);
+        console.log(`\nTALK could not start: ${String((earsRes as PromiseRejectedResult).reason?.message || (earsRes as PromiseRejectedResult).reason)}`);
         return 2;
     }
     try {
@@ -140,8 +150,11 @@ async function talk(): Promise<number> {
             const a = call.args || {};
             const px = call.name === "drag_and_drop" ? [a.start_x, a.start_y] : [a.x, a.y];
             const hasPoint = ["click", "double_click", "right_click", "middle_click", "drag_and_drop"].includes(call.name) && px[0] != null && px[1] != null;
+            // Mouse actions inspect their actual target at the press. Only keyboard input needs a binding to the focused text box.
+            const lookOnly = hasPoint || ["scroll", "move", "open_url", "open_app", "wait", "take_screenshot"].includes(call.name)
+                || (call.name === "use_control" && String(a.action || "click").toLowerCase() !== "set_text");
             const [front, at] = await Promise.all([
-                desktop.foreground().catch(() => ""),
+                desktop.foreground(lookOnly).catch(() => ""),
                 hasPoint ? desktop.windowAt(Number(px[0]), Number(px[1])).catch(() => "") : Promise.resolve(""),
             ]);
             const refused = talkRefusal(call, front, at, recentWords(), latestWish(heard));

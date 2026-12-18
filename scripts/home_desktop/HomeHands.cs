@@ -318,20 +318,75 @@ public static class HomeHands
         return jpeg;
     }
 
-    /** A tiny grey copy of the screen, to tell "still changing" from "settled" cheaply. */
+    /** Parallel screen frame + UIA controls + foreground window in one IPC round-trip. */
+    public static Dictionary<string, string> Observe(int maxW, int quality, int maxElements, int timeoutMs)
+    {
+        string jpg = "";
+        string els = "";
+        string front = "";
+        Exception frameErr = null;
+        var tFrame = new Thread(() =>
+        {
+            try { jpg = Frame(maxW, quality); }
+            catch (Exception e) { frameErr = e; }
+        });
+        var tEls = new Thread(() =>
+        {
+            try { els = Elements(maxElements, timeoutMs); }
+            catch { els = ""; }
+        });
+        tFrame.IsBackground = true;
+        tEls.IsBackground = true;
+        tEls.SetApartmentState(ApartmentState.MTA);
+        tFrame.Start();
+        tEls.Start();
+        try { front = Foreground(true); } catch { front = ""; }
+        tFrame.Join();
+        tEls.Join(Math.Max(200, timeoutMs + 200));
+        if (frameErr != null) throw frameErr;
+        var res = new Dictionary<string, string>();
+        res["jpg"] = jpg;
+        res["elements"] = els;
+        res["foreground"] = front;
+        return res;
+    }
+
+    /** A tiny grey copy of the screen, to tell "still changing" from "settled" cheaply (LockBits, ~10x faster than GetPixel). */
     static byte[] Thumb()
     {
+        int sw = 96;
+        int sh = Math.Max(1, sw * Height / Math.Max(1, Width));
         using (var full = new Bitmap(Width, Height, PixelFormat.Format24bppRgb))
         {
             using (var g = Graphics.FromImage(full)) g.CopyFromScreen(OriginX, OriginY, 0, 0, new Size(Width, Height));
-            using (var small = new Bitmap(full, new Size(96, Math.Max(1, 96 * Height / Width))))
+            using (var small = new Bitmap(sw, sh, PixelFormat.Format24bppRgb))
             {
-                var b = new byte[small.Width * small.Height];
-                for (int y = 0; y < small.Height; y++) for (int x = 0; x < small.Width; x++)
+                using (var g2 = Graphics.FromImage(small))
                 {
-                    var c = small.GetPixel(x, y); b[y * small.Width + x] = (byte)((c.R + c.G + c.B) / 3);
+                    g2.InterpolationMode = InterpolationMode.NearestNeighbor;
+                    g2.PixelOffsetMode = PixelOffsetMode.Half;
+                    g2.DrawImage(full, 0, 0, sw, sh);
                 }
-                return b;
+                var data = small.LockBits(new Rectangle(0, 0, sw, sh), ImageLockMode.ReadOnly, PixelFormat.Format24bppRgb);
+                try
+                {
+                    int stride = data.Stride;
+                    var raw = new byte[stride * sh];
+                    Marshal.Copy(data.Scan0, raw, 0, raw.Length);
+                    var b = new byte[sw * sh];
+                    for (int y = 0; y < sh; y++)
+                    {
+                        int row = y * stride;
+                        int dst = y * sw;
+                        for (int x = 0; x < sw; x++)
+                        {
+                            int o = row + x * 3;
+                            b[dst + x] = (byte)((raw[o] + raw[o + 1] + raw[o + 2]) / 3);
+                        }
+                    }
+                    return b;
+                }
+                finally { small.UnlockBits(data); }
             }
         }
     }
@@ -345,7 +400,7 @@ public static class HomeHands
     }
 
     /**
-     * Waits until the screen stops changing (two close thumbnails 120 ms apart), at least minMs and at
+     * Waits until the screen stops changing (two close thumbnails 80 ms apart), at least minMs and at
      * most maxMs. Replaces a fixed 600 ms: quick screens are read sooner, slow pages get longer.
      */
     public static int Settle(int minMs, int maxMs)
@@ -355,7 +410,7 @@ public static class HomeHands
         byte[] prev = Thumb();
         while (sw.ElapsedMilliseconds < maxMs)
         {
-            Thread.Sleep(120);
+            Thread.Sleep(80);
             byte[] next = Thumb();
             if (Close(prev, next)) break;
             prev = next;

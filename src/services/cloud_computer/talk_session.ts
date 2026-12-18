@@ -274,13 +274,14 @@ export async function runTalkSession(session: ComputerSession, connect: LiveConn
                 wake?.();
             },
         });
-        await sendFrame(true);
+        await desktop.prefetchObserve?.({ maxElements: 120, timeoutMs: 800 }).catch(() => undefined);
+        const [, front, controls] = await Promise.all([sendFrame(true), frontNote(), described(session)]);
         link.sendText(
             again
-                ? `The connection dropped and is back. You are still in a talk session with the owner. ${standIn() ? "You are still Tary's assistant, speaking in a stand-in voice. " : ""}Wait for him to speak; do not redo anything.${await frontNote()}${await described(session)}`
+                ? `The connection dropped and is back. You are still in a talk session with the owner. ${standIn() ? "You are still Tary's assistant, speaking in a stand-in voice. " : ""}Wait for him to speak; do not redo anything.${front}${controls}`
                 : standIn()
-                  ? `The talk session has started. ${STAND_IN_NOTE} Then wait for him to speak.${await frontNote()}${await described(session)}`
-                  : `The talk session has started. Say "I'm listening" and wait for him to speak.${await frontNote()}${await described(session)}`
+                  ? `The talk session has started. ${STAND_IN_NOTE} Then wait for him to speak.${front}${controls}`
+                  : `The talk session has started. Say "I'm listening" and wait for him to speak.${front}${controls}`
         );
     };
     const next = (ms: number) =>
@@ -493,14 +494,19 @@ export async function runTalkSession(session: ComputerSession, connect: LiveConn
                 replies.push({ call, note });
                 if (/^not (run|done)/.test(note) || unsure(note)) skipRest = "not run: the step before it did not run, or nobody saw its result, so look at the screen first";
             }
+            let front = "";
             if (acted) {
                 await settleAfter(desktop, ev.calls, settleMs);
-                if (!(await sendFrame(true)) && replies.length) replies[replies.length - 1].note += NO_PICTURE;
-                const controls = await described(session);
+                await desktop.prefetchObserve?.({ maxElements: 120, timeoutMs: 800 }).catch(() => undefined);
+                const [shown, controls, f] = await Promise.all([sendFrame(true), described(session), replies.length && !ended ? frontNote() : Promise.resolve("")]);
+                front = f;
+                if (!shown && replies.length) replies[replies.length - 1].note += NO_PICTURE;
                 if (controls && replies.length) replies[replies.length - 1].note += controls;
+            } else if (replies.length && !ended) {
+                front = await frontNote();
             }
             // Every answer says which window is in front, so her next click is aimed at the right one.
-            if (replies.length && !ended) replies[replies.length - 1].note += await frontNote();
+            if (replies.length && !ended && front) replies[replies.length - 1].note += front;
             link!.answer(replies);
             if (ended) {
                 // Let her goodbye play out before the speakers close.

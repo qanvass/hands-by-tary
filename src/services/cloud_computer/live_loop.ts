@@ -363,8 +363,9 @@ export async function runLiveComputerLoop(session: ComputerSession, connect: Liv
                     : `\n\nHe said yes to the step you stopped at, and it was just run: ${say(call)} (${note}). Carry on from the screen as it is now.`;
             }
         }
-        await sendFrame(true);
-        link!.sendText(`Task: ${session.goal}${approved}${await described(session)}`);
+        await session.desktop.prefetchObserve?.().catch(() => undefined);
+        const [, initialControls] = await Promise.all([sendFrame(true), described(session)]);
+        link!.sendText(`Task: ${session.goal}${approved}${initialControls}`);
         pump = setInterval(() => void sendFrame(false), frameMs);
 
         let nudged = false;
@@ -400,10 +401,11 @@ export async function runLiveComputerLoop(session: ComputerSession, connect: Liv
                 await open();
                 lastFrame = null;
                 askedToConfirm = false;
-                await sendFrame(true);
+                await session.desktop.prefetchObserve?.().catch(() => undefined);
+                const [, reconnectControls] = await Promise.all([sendFrame(true), described(session)]);
                 link!.sendText(
                     `Task: ${session.goal}\n\nYou were already working on this and have done ${session.steps} steps; the connection dropped and is back. ` +
-                        `Look at the screen as it is now and carry on from there. Do not redo what is already done.${await described(session)}`
+                        `Look at the screen as it is now and carry on from there. Do not redo what is already done.${reconnectControls}`
                 );
                 continue;
             }
@@ -500,9 +502,9 @@ export async function runLiveComputerLoop(session: ComputerSession, connect: Liv
                 // The picture that shows what her action did goes out before the answer, so the
                 // model's next move is planned on the new screen.
                 await settleAfter(session.desktop, ev.calls, settleMs);
-                const shown = await sendFrame(true);
+                await session.desktop.prefetchObserve?.().catch(() => undefined);
+                const [shown, controls] = await Promise.all([sendFrame(true), described(session)]);
                 if (!shown && replies.length) replies[replies.length - 1].note += NO_PICTURE;
-                const controls = await described(session);
                 if (controls && replies.length) replies[replies.length - 1].note += controls;
             }
             if (askedToConfirm) asked += 1;

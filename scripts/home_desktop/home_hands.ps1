@@ -11,7 +11,31 @@ function Send-Answer($obj) {
 }
 
 try {
-    Add-Type -ReferencedAssemblies System.Windows.Forms, System.Drawing, UIAutomationClient, UIAutomationTypes, WindowsBase -TypeDefinition (Get-Content -Raw -Encoding UTF8 (Join-Path $here "HomeHands.cs"))
+    $csPath = Join-Path $here "HomeHands.cs"
+    $csSrc = Get-Content -Raw -Encoding UTF8 $csPath
+    $refs = @("System.Windows.Forms", "System.Drawing", "UIAutomationClient", "UIAutomationTypes", "WindowsBase")
+    $loaded = $false
+    try {
+        $cacheRoot = if ($env:LOCALAPPDATA) { $env:LOCALAPPDATA } else { [IO.Path]::GetTempPath() }
+        $cacheDir = Join-Path $cacheRoot "HandsByTary\cache"
+        if (-not (Test-Path $cacheDir)) { $null = New-Item -ItemType Directory -Path $cacheDir -Force }
+        $sha = [Security.Cryptography.SHA256]::Create()
+        $hashBytes = $sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($csSrc))
+        $hash = ([BitConverter]::ToString($hashBytes) -replace "-", "").Substring(0, 16).ToLowerInvariant()
+        $dllPath = Join-Path $cacheDir "HomeHands_$hash.dll"
+        if (-not (Test-Path $dllPath)) {
+            $tmpDll = Join-Path $cacheDir ("HomeHands_" + $hash + "_" + $PID + ".dll")
+            Add-Type -ReferencedAssemblies $refs -TypeDefinition $csSrc -OutputAssembly $tmpDll
+            try { Move-Item -Path $tmpDll -Destination $dllPath -Force } catch { Remove-Item -Path $tmpDll -Force -ErrorAction SilentlyContinue }
+        }
+        if (Test-Path $dllPath) {
+            Add-Type -Path $dllPath
+            $loaded = $true
+        }
+    } catch { $loaded = $false }
+    if (-not $loaded) {
+        Add-Type -ReferencedAssemblies $refs -TypeDefinition $csSrc
+    }
     $handPng = Join-Path $here "home_hands_cursor.png"
     if ($env:HOME_HANDS_NO_CURSOR -eq "1") { $handPng = "" }
     [HomeHands]::Init($handPng)
@@ -49,7 +73,7 @@ function Get-Vk([string]$name) {
 
 # The steps that touch his PC. "may_act" touches nothing: it asks whether something outside this helper (opening an app) may go ahead.
 $actOps = @("move", "click", "down", "up", "drag", "scroll", "type", "press", "use", "may_act")
-$lookOps = @("screenshot", "frame", "elements")
+$lookOps = @("screenshot", "frame", "elements", "observe")
 
 Send-Answer @{ ready = $true; width = [HomeHands]::Width; height = [HomeHands]::Height }
 
@@ -87,6 +111,12 @@ while ($true) {
         switch ($r.op) {
             "screenshot" { $out.png = [HomeHands]::Screenshot([int]$r.maxW) }
             "frame" { $out.jpg = [HomeHands]::Frame([int]$r.maxW, [int]$r.quality) }
+            "observe" {
+                $obs = [HomeHands]::Observe([int]$r.maxW, [int]$r.quality, [Math]::Max(10, [int]$r.max), $(if ($r.timeoutMs) { [Math]::Min(3000, [Math]::Max(200, [int]$r.timeoutMs)) } else { 800 }))
+                $out.jpg = $obs["jpg"]
+                $out.elements = $obs["elements"]
+                $out.foreground = $obs["foreground"]
+            }
             "move" { [HomeHands]::Move($x, $y) }
             "click" { [HomeHands]::Click($x, $y, [string]$r.button, [Math]::Max(1, [int]$r.count)) }
             "down" { [HomeHands]::Down($x, $y) }

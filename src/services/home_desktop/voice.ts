@@ -41,7 +41,7 @@ export function createTaryVoice(o: {
         abort = new AbortController();
         const timer = setTimeout(() => abort?.abort(), 15_000);
         try {
-            const res = await doFetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(o.voiceId)}/stream?output_format=pcm_24000`, {
+            const res = await doFetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(o.voiceId)}/stream?output_format=pcm_24000&optimize_streaming_latency=3`, {
                 method: "POST",
                 headers: { "content-type": "application/json", "xi-api-key": o.apiKey },
                 body: JSON.stringify({ text, model_id: model, voice_settings: { stability: 0.5, similarity_boost: 0.75, style: 0.0, use_speaker_boost: true } }),

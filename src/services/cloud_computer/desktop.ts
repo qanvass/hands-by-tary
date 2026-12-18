@@ -29,6 +29,11 @@ export interface CloudDesktop {
      * Desktops without it fall back to screenshot().
      */
     frame?(): Promise<Uint8Array>;
+    /**
+     * Prefetch a parallel screen frame + accessibility controls + foreground window in one helper
+     * round-trip (Cua-style dual-state observation). Optional; desktops without it fall back to separate calls.
+     */
+    prefetchObserve?(opts?: { maxElements?: number; timeoutMs?: number }): Promise<void>;
     /** Wait until the screen stops changing, between minMs and maxMs (a scroll or a loading page keeps moving for a moment). */
     settle?(minMs: number, maxMs: number): Promise<void>;
     /** What is under a point on her 0-1000 grid, e.g. 'Button "Mute"'; "" when unknown. Must answer fast. */
