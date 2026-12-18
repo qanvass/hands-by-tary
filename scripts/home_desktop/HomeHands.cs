@@ -172,15 +172,18 @@ public static class HomeHands
     }
 
     // ---- Asking Windows, with an honest "I do not know" ----------------------------------------
-    /** The answer, or null when Windows did not give one in time or the question failed. */
+    /** The answer, or null when Windows did not give one in time or the question failed. Uses ThreadPool (MTA) to avoid per-char OS thread overhead. */
     internal static T Ask<T>(int ms, Func<T> ask) where T : class
     {
         T got = null;
-        var t = new Thread(() => { try { T a = ask(); Interlocked.Exchange(ref got, a); } catch { } });
-        t.IsBackground = true;
-        t.SetApartmentState(ApartmentState.MTA);
-        t.Start();
-        return t.Join(ms) ? got : null;
+        var done = new ManualResetEventSlim(false);
+        ThreadPool.QueueUserWorkItem(_ =>
+        {
+            try { T a = ask(); Interlocked.Exchange(ref got, a); }
+            catch { }
+            finally { try { done.Set(); } catch { } }
+        });
+        return done.Wait(ms) ? got : null;
     }
 
     /** Asks twice at most. No answer is a refusal, never a yes. */
@@ -998,6 +1001,7 @@ public static class HomeHands
             StillMayType();
             StillSameBox();
             StillMayType();
+            if (c == '\t') { Press(new[] { 0x09 }, false, StillSameBox); typed++; afterLine = true; continue; }
             if (c == '\n') { Press(new[] { 0x0D }, false, StillSameBox); typed++; afterLine = true; continue; }
             pc.Letter(c);
             typed++; afterLine = false;

@@ -114,7 +114,8 @@ export function startWakeWord(apiKey: string, log: (line: string) => void, env: 
     if (env.HOME_HANDS_WAKE_WORD !== "1" || process.platform !== "win32") return;
     if (!apiKey || !existsSync(script("wake_word.ps1"))) return log("wake word: cannot start (no key or no listener file)");
     const check = createWakeCheck(apiKey);
-    const mayCheck = hourly(Number(env.HOME_HANDS_WAKE_CHECKS_PER_HOUR || 240));
+    const mayCheck = hourly(Number(env.HOME_HANDS_WAKE_CHECKS_PER_HOUR || 40));
+    const minConfidence = Number(env.HOME_HANDS_WAKE_MIN_CONFIDENCE || 0.92);
     let told = false;
     const listen = () => {
         const proc = startListener(["-ParentId", String(process.pid)]);
@@ -122,7 +123,7 @@ export function startWakeWord(apiKey: string, log: (line: string) => void, env: 
         let busy = false;
         let opening: Promise<void> | null = null;
         readSuspects(proc, async (s) => {
-            if (busy) return;
+            if (busy || s.c < minConfidence) return;
             if (!mayCheck()) {
                 if (!told) log("wake word: too many near misses this hour, so it is waiting. Ctrl+Alt+T still works");
                 told = true;

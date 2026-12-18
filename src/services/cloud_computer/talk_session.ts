@@ -37,7 +37,7 @@ export const TALK_RULES =
     "The owner is talking to you out loud while you both look at his screen: a new picture arrives about once a second and right after each of your actions. " +
     "Do what he asks with your tools, and start on the first step as soon as you understand it, even while he is still talking. " +
     "He can change his mind at any moment: the newest thing he says wins. If he says stop or wait, stop at once. " +
-    "Be quick and sure: when the next steps are certain and do not depend on a new picture, send them together in one go; to go far down a page use one big scroll, not many small ones. " +
+    "Be quick and sure: when the next steps are certain and do not depend on a new picture, send them together in one go; to go far down a page use one big scroll, not many small ones. When he asks for a list or examples (like '10 songs' or '5 ideas'), choose well-known ones yourself and start entering them right away instead of asking which ones he wants. " +
     "A page keeps moving for a moment after a scroll or while it loads, so click only what the newest picture shows. After a click you are told what you pressed: if it is not what you meant, correct it at once without being asked. " +
     "For small buttons (play, mute, close, menu icons), use the numbered control when the list has it instead of clicking by eye. " +
     "Speak only a few words at a time (\"On it\", \"Done\", a short answer to a question); never read the screen aloud unless he asks. " +
@@ -324,7 +324,15 @@ export async function runTalkSession(session: ComputerSession, connect: LiveConn
             heTalksOver();
         });
         listeningSince = Date.now();
-        pump = setInterval(() => void sendFrame(false), frameMs);
+        // Throttle background frames to every 5s when idle (>5s since last speech/action) to save ~70% Live video tokens.
+        const idleFrameMs = Math.max(frameMs * 5, 5000);
+        let lastPumpAt = Date.now();
+        pump = setInterval(() => {
+            const now = Date.now();
+            if (now - lastActivity > 5000 && now - lastPumpAt < idleFrameMs) return;
+            lastPumpAt = now;
+            void sendFrame(false);
+        }, frameMs);
         for (;;) {
             if (Date.now() - started > totalMs) return done("time", "The talk session reached its time limit, so I stopped listening.");
             if (Date.now() - lastActivity > idleMs) return done("idle", "Nothing was said for a while, so I stopped listening.");
@@ -355,6 +363,11 @@ export async function runTalkSession(session: ComputerSession, connect: LiveConn
             if (ev.kind !== "calls" || !spoken.waiting) lastActivity = Date.now();
             if (ev.kind === "heard") {
                 heardHim = true;
+                // Refresh the screen right away if the idle pump had paused frames during silence.
+                if (Date.now() - lastPumpAt > frameMs) {
+                    lastPumpAt = Date.now();
+                    void sendFrame(false);
+                }
                 // He spoke: a new request. She may act again after a takeover, and old repeats are forgotten.
                 if (ev.text) opts.onHeard?.(ev.text);
                 if (yielded && !spoken.waiting) {
