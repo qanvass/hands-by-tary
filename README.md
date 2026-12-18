@@ -9,6 +9,7 @@
 <p align="center">
   <a href="#set-up"><b>Set up</b></a> &nbsp;·&nbsp;
   <a href="#stopping-her"><b>Stopping her</b></a> &nbsp;·&nbsp;
+  <a href="#how-it-compares"><b>How it compares</b></a> &nbsp;·&nbsp;
   <a href="#your-privacy"><b>Your privacy</b></a> &nbsp;·&nbsp;
   <a href="#help-build-her"><b>Help build her</b></a>
 </p>
@@ -101,6 +102,20 @@ These checks are not perfect, so stay nearby while she works, and do not use her
 - Short tips she writes about how a website works are kept in `site_routes.json` in the same place, and go back to Gemini when she is on that site again. Delete the file to forget them.
 - The extension and her hands share a secret file, `extension\link-key.json`. A program running as you could read it, so do not copy or share it. To replace it, run `npm run pair` again and reload the extension; to switch the link off, delete the file and remove the extension.
 - Nothing is sent to the makers of this project.
+
+## How it compares
+
+Hands by Tary is an open-source **Windows computer-use agent (CUA)** built for real-time voice control and desktop safety. Here is how it sits next to other desktop AI drivers and computer-use tools:
+
+| Project | Live voice + barge-in | Windows UI Automation | Chrome DOM link | Owner safety stops | Setup & licence |
+|---|---|---|---|---|---|
+| **Hands by Tary** | Yes (talk while she works; speaking drops lined-up steps) | Built-in `.NET` UIA + parallel screen observe | Yes (local signed extension + never-act list) | Escape-twice kill switch, mouse takeover, work-window & pre-press button guard | Node 22 on Windows, BYO key, **Apache-2.0**, zero telemetry |
+| **OpenAI Skydive / Operator** | Product-managed | Closed / hosted | Built-in browser | Vendor-managed | Closed source, subscription |
+| **Cua Driver (`trycua/cua`)** | No (MCP / CLI driver) | Yes (cross-platform UIA / AX / AT-SPI) | Via accessibility / browser | Sandbox / VM focused | Open source (MCP + CLI) |
+| **Windows-MCP** | No (MCP tool server) | Yes (Python + UIA) | No dedicated page guard | Prompt / host-dependent | Python 3.14+ (MIT) |
+| **Claude Computer Use** | No (API loop) | Screenshot / tool-defined | External / custom | Developer-implemented | API + custom harness |
+
+If you want a standalone, open-source **Windows desktop automation** and **voice-controlled AI agent** with hard-wired local stops and no Python stack or telemetry, Hands by Tary is built for that.
 
 ## Help build her
 
