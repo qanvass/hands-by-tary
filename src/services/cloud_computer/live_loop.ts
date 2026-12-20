@@ -184,7 +184,14 @@ export const LIVE_RULES =
     "if it cannot be done call finish with status not_done and why.";
 
 const POINT_CLICKS = new Set(["click", "double_click", "right_click", "middle_click"]);
-const MOVES_THE_SCREEN = new Set(["click", "double_click", "right_click", "middle_click", "scroll", "press_key", "hotkey", "drag_and_drop", "use_control", "open_url", "open_app"]);
+/** Actions that open/scroll/change UI layout and need a settle wait + fresh controls list. Typing & simple keys skip both for sub-100ms turnaround. */
+const MOVES_THE_SCREEN = new Set(["click", "double_click", "right_click", "middle_click", "scroll", "hotkey", "drag_and_drop", "use_control", "open_url", "open_app"]);
+const FAST_KEYS = new Set(["tab", "enter", "return", "backspace", "delete", "up", "down", "left", "right", "arrowup", "arrowdown", "arrowleft", "arrowright", "space"]);
+
+/** True when a batch only typed or pressed simple navigation keys (no layout/page change, so skip settle + full UIA tree walk). */
+export function isFastKeyBatch(calls: ComputerCall[]): boolean {
+    return calls.length > 0 && calls.every((c) => c.name === "type" || (c.name === "press_key" && FAST_KEYS.has(String(c.args?.key || "").trim().toLowerCase())));
+}
 
 /**
  * What is under the point she is about to click, asked just before the click (after it, the page
@@ -215,8 +222,9 @@ export function withUnderPointer(note: string, under: string): string {
  * in the wrong place. A still screen costs less than the old fixed wait.
  */
 export async function settleAfter(desktop: CloudDesktop, calls: ComputerCall[], fixedMs: number): Promise<void> {
+    if (isFastKeyBatch(calls)) return void (await new Promise((r) => setTimeout(r, 35)));
     if (!desktop.settle) return void (await new Promise((r) => setTimeout(r, fixedMs)));
-    await desktop.settle(60, calls.some((c) => MOVES_THE_SCREEN.has(c.name)) ? 700 : 200);
+    await desktop.settle(40, calls.some((c) => MOVES_THE_SCREEN.has(c.name)) ? 350 : 120);
 }
 
 /** The button she stopped at, by its own name when the refusal gives it. */

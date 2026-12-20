@@ -18,6 +18,8 @@
 
 Tary's hands on your own Windows PC. Tell her what you want out loud, or type one job, and she works the mouse, keyboard, apps and web pages while you watch her hand move.
 
+🎥 **Watch the live 4-task Windows 11 demo:** [Hands by Tary on YouTube](https://youtu.be/qBli-iLOPAs) · [20s Receipt Short](https://youtube.com/shorts/XL-7onbgmzU)
+
 > [!NOTE]
 > This is a **community preview** for Windows. Stay nearby while she works. You bring your own API key, and it stays on your PC.
 

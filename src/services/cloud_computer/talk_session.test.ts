@@ -231,7 +231,7 @@ test("she is told what she really pressed, and the next picture waits for the sc
     assert.deepEqual(order.slice(0, 2), ["look", "click"], "asked before the click");
     assert.match(seen.answers[0][0], /What you pressed: Button "Mute"\. If that is not what you meant/);
     assert.ok(!/What you pressed/.test(seen.answers[1][0]));
-    assert.deepEqual(settled, [[60, 700], [60, 200]]);
+    assert.deepEqual(settled, [[40, 350]]);
 });
 
 test("she can save a route for the site she is on, even while he has the mouse", async () => {
