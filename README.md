@@ -55,6 +55,20 @@ Make a key at [Google AI Studio](https://aistudio.google.com/apikey) and put it 
 > [!IMPORTANT]
 > Your keys are like passwords. `.env` is set to stay off GitHub: never paste a key into an issue, a chat or the code.
 
+Then check the setup, without starting her hands:
+
+```powershell
+npm run doctor
+```
+
+To put her in the Start menu for this user (Talk to Tary, Wait for Hey Tary, Check setup):
+
+```powershell
+npm run install-start-menu
+```
+
+That does not start a talk. A signed Windows installer like a commercial app needs a code-signing certificate this project does not have yet, so setup stays these commands for now. To take the shortcuts away: `npm run remove-start-menu`.
+
 Then:
 
 ```powershell

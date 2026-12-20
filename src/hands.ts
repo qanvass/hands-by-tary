@@ -4,6 +4,7 @@
  *   node dist/hands.js --talk            talk to her; she watches the screen and works
  *   node dist/hands.js --goal "..."      do one typed job, then exit
  *   node dist/hands.js --listen          wait for "Hey Tary", then open a talk
+ *   node dist/hands.js --doctor          check setup; does not start talk, listen or a job
  *
  * Keys come from the environment or the .env file in this folder, and are never printed.
  * Each run's log goes to %LOCALAPPDATA%\HandsByTary\runs\<id>\ (typed jobs also keep their screenshots).
@@ -22,6 +23,7 @@ import { createTaryVoice } from "./services/home_desktop/voice.js";
 import { openSiteRoutes } from "./services/home_desktop/site_routes.js";
 import { openPageLink, readPageLinkKey, withPageLink } from "./services/home_desktop/page_link.js";
 import { startWakeWord } from "./services/home_desktop/wake.js";
+import { formatDoctor, runDoctor } from "./services/home_desktop/doctor.js";
 import { HOME_PC_TALK_NOTE, describeCall, latestWish, talkRefusal, newHomeRun, recordingDesktop, runHomeJob, type HomeRun } from "./services/home_desktop/agent.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -194,6 +196,11 @@ async function talk(): Promise<number> {
 }
 
 async function main() {
+    if (process.argv.includes("--doctor")) {
+        const report = runDoctor({ packageRoot });
+        console.log(formatDoctor(report));
+        process.exit(report.ok ? 0 : 1);
+    }
     if (!geminiKey) throw new Error("GEMINI_API_KEY is missing");
     if (process.argv.includes("--talk")) {
         const code = await talk();
@@ -213,7 +220,7 @@ async function main() {
         startWakeWord(geminiKey, (line) => console.log(`[hands] ${line}`), { ...process.env, HOME_HANDS_WAKE_WORD: "1" });
         return;
     }
-    console.log('Use --talk, --listen, or --goal "what to do".');
+    console.log('Use --talk, --listen, --doctor, or --goal "what to do".');
     process.exit(1);
 }
 

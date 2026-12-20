@@ -15,7 +15,10 @@
     "listen": "node dist/hands.js --listen",
     "job": "node dist/hands.js --goal",
     "pair": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/home_desktop/pair_extension.ps1",
-    "test": "tsx --test src/services/cloud_computer/live_loop.test.ts src/services/cloud_computer/self_check.test.ts src/services/cloud_computer/talk_session.test.ts src/services/home_desktop/hands_safety.test.ts src/services/home_desktop/hands_rules.test.ts src/services/home_desktop/hands_windows.test.ts src/services/home_desktop/home_desktop.test.ts src/services/home_desktop/open_app.test.ts src/services/home_desktop/page_link.test.ts src/services/home_desktop/site_routes.test.ts src/services/home_desktop/talk_guard.test.ts src/services/home_desktop/use_control.test.ts src/services/home_desktop/wake.test.ts && node --test extension/tests/pc-link.test.mjs extension/tests/hands-page.test.mjs extension/tests/package.test.mjs"
+    "doctor": "node dist/hands.js --doctor",
+    "install-start-menu": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/home_desktop/install_start_menu.ps1",
+    "remove-start-menu": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/home_desktop/remove_start_menu.ps1",
+    "test": "tsx --test src/services/cloud_computer/live_loop.test.ts src/services/cloud_computer/self_check.test.ts src/services/cloud_computer/talk_session.test.ts src/services/home_desktop/doctor.test.ts src/services/home_desktop/hands_safety.test.ts src/services/home_desktop/hands_rules.test.ts src/services/home_desktop/hands_windows.test.ts src/services/home_desktop/home_desktop.test.ts src/services/home_desktop/open_app.test.ts src/services/home_desktop/page_link.test.ts src/services/home_desktop/site_routes.test.ts src/services/home_desktop/talk_guard.test.ts src/services/home_desktop/use_control.test.ts src/services/home_desktop/wake.test.ts && node --test extension/tests/pc-link.test.mjs extension/tests/hands-page.test.mjs extension/tests/package.test.mjs"
   },
   "dependencies": { "@google/genai": "^1.43.0", "ws": "^8.19.0" },
   "devDependencies": { "@types/node": "^25.3.3", "@types/ws": "^8.18.1", "tsx": "^4.20.0", "typescript": "^5.9.3" }

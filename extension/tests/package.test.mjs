@@ -30,3 +30,18 @@ test("the manifest names only files that are here, and web pages only", () => {
   assert.deepEqual(page.matches, web);
   assert.deepEqual(manifest.web_accessible_resources[0].matches, web);
 });
+
+test("Start menu scripts stay in the package and do not start a talk by themselves", () => {
+  const root = new URL("../../scripts/home_desktop/", import.meta.url);
+  for (const f of ["install_start_menu.ps1", "remove_start_menu.ps1", "check_setup.ps1", "talk_to_tary.ps1", "listen_to_tary.ps1"]) {
+    assert.ok(existsSync(new URL(f, root)), f);
+  }
+  const install = readFileSync(new URL("install_start_menu.ps1", root), "utf8");
+  assert.match(install, /Does not start talk, listen or a job/);
+  assert.match(install, /Talk to Tary/);
+  assert.match(install, /Check Hands by Tary setup/);
+  assert.doesNotMatch(install, /--talk|--listen|--goal/);
+  const check = readFileSync(new URL("check_setup.ps1", root), "utf8");
+  assert.match(check, /--doctor/);
+  assert.doesNotMatch(check, /--talk|--listen|--goal/);
+});

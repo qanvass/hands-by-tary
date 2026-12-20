@@ -5,6 +5,8 @@ link-key.json
 *.log
 # Our own checking notes; not part of the project.
 review/
+# Downloaded third-party installers used for research; not part of the project.
+research_notes/pc-agent-artifacts/
 # Recordings are private. Never commit them.
 *.webm
 *.mp4

@@ -11,7 +11,7 @@ Hands that work a real Windows PC. The user talks or gives a typed job; Gemini w
 
 It drives the user's real screen, mouse and keyboard.
 
-1. Ask before starting `--talk`, `--listen` or `--goal`, and name the job. Building and `npm test` are safe: they send no real mouse or keyboard input and need no key. The tests open a small window off the edge of the screen and start the helper that notices the mouse and keyboard.
+1. Ask before starting `--talk`, `--listen` or `--goal`, and name the job. Building, `npm test`, `npm run doctor`, and the Start menu installer are safe: they send no real mouse or keyboard input. The tests open a small window off the edge of the screen and start the helper that notices the mouse and keyboard.
 2. In talk mode the screen and microphone stream to Google Gemini. A typed job sends screen pictures there. Say so the first time.
 3. Never ask for a key in chat, print one, or commit `.env` or `extension/link-key.json`. The user fills in `.env` themselves.
 4. Never loosen a safety rule to make a job pass. See "Safety rules to keep".
@@ -37,9 +37,14 @@ Chrome pages (optional, makes web pages faster and surer): run `npm run pair`, t
 
 | Want | Command |
 |---|---|
+| Check setup (safe; does not start her hands) | `npm run doctor` |
 | Talk to her | `npm run talk` |
 | One typed job | `node dist/hands.js --goal "Open Notepad and type hello"` |
 | Wait for "Hey Tary" | `npm run listen` |
+| Start menu shortcuts for this user | `npm run install-start-menu` |
+| Remove those shortcuts | `npm run remove-start-menu` |
+
+`npm run doctor` and the Start menu installer are safe: they send no mouse or keyboard input. Ask before `--talk`, `--listen` or `--goal`. A signed installer is not shipped: that needs a code-signing certificate this project does not have.
 
 A typed job exits 0 only when its result is `done`. Logs: `%LOCALAPPDATA%\HandsByTary\runs\<id>\log.txt`, with numbered pictures and `result.json` for typed jobs. The pictures, `result.json`, the detailed log and `site_routes.json` can hold private things: read them locally and never upload them or paste a log anywhere public.
 
@@ -64,7 +69,9 @@ Run one job at a time: there is one mouse.
 
 | Path | What |
 |---|---|
-| `src/hands.ts` | Commands, keys, talk and job setup |
+| `src/hands.ts` | Commands, keys, talk, job setup and the setup check |
+| `src/services/home_desktop/doctor.ts` | Setup check that never prints a key |
+| `scripts/home_desktop/install_start_menu.ps1` | Per-user Start menu shortcuts; does not start a talk |
 | `src/services/cloud_computer/talk_session.ts` | Talk mode loop and her talk rules |
 | `src/services/cloud_computer/live_loop.ts`, `loop.ts` | Typed jobs: live stream, and one picture per step |
 | `src/services/cloud_computer/policy.ts` | Which steps stop for the user |
@@ -97,7 +104,7 @@ If a rule blocks a job, report which rule and stop.
 
 | Sign | Look at |
 |---|---|
-| `GEMINI_API_KEY is missing` | `.env` in the package folder |
+| `GEMINI_API_KEY is missing` | `.env` in the package folder; `npm run doctor` says what else is missing without showing the key |
 | `home_hands.ps1 not found` | `scripts/` must sit beside `dist/` |
 | `owner_moved` | The mouse was moved; that is the takeover rule working |
 | `locked` | The PC is locked or showing a Windows security prompt |
