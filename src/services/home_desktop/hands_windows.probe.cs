@@ -41,7 +41,7 @@ public static class HandsProbe
         HomeHands.pc = f;
         HomeHands.Width = 1000; HomeHands.Height = 800;
         Set("OriginX", 0); Set("OriginY", 0); Set("stopped", false); Set("held", false); Set("guardSaw", IntPtr.Zero); Set("guardBox", null); Set("winKeyAt", -100000L); Set("typed", 0);
-        HomeHands.Halt(false); HomeHands.TakeRequest(HomeHands.Halts); HomeHands.Forget(); HomeHands.Approved = false;
+        HomeHands.Halt(false); HomeHands.TakeRequest(HomeHands.Halts); Set("hisPhysicalInput", false); Set("needsFreshPicture", false); HomeHands.Forget(); HomeHands.Approved = false;
         return f;
     }
 
@@ -297,17 +297,39 @@ public static class HandsProbe
 
     static void SkydiveParity()
     {
-        // Physical mouse click/scroll or key (via WH_MOUSE_LL / WH_KEYBOARD_LL) stops her immediately and sets fresh-picture fence.
         var f = Fresh();
         Is("fresh picture initially false", HomeHands.NeedsFreshPicture(), false);
-        Set("hisPhysicalInput", true);
+        Is("both hooks required: neither", HomeHands.HooksReady(IntPtr.Zero, IntPtr.Zero), false);
+        Is("both hooks required: keyboard only", HomeHands.HooksReady(new IntPtr(1), IntPtr.Zero), false);
+        Is("both hooks required: mouse only", HomeHands.HooksReady(IntPtr.Zero, new IntPtr(2)), false);
+        Is("both hooks required: both", HomeHands.HooksReady(new IntPtr(1), new IntPtr(2)), true);
+        long before = HomeHands.BeginPicture();
+        HomeHands.MarkTakeover(true);
         Is("physical input triggers OwnerMoved", HomeHands.OwnerMoved(), true);
         Is("physical input sets NeedsFreshPicture", HomeHands.NeedsFreshPicture(), true);
-        Is("physical input blocks click", Why(() => HomeHands.Click(50, 50, "left", 1)), "owner_moved");
-        Is("no click sent after physical takeover", f.Count("mouse 2"), 0);
+        Is("physical input blocks click", Why(() => HomeHands.Click(50, 50, "left", 1)), "owner_physical_input");
+        Is("no click sent after takeover", f.Count("mouse 2"), 0);
+        HomeHands.CompletePicture(before);
+        Is("capture begun before takeover does not clear fence", HomeHands.NeedsFreshPicture(), true);
         HomeHands.Forget();
-        Is("Forget clears NeedsFreshPicture", HomeHands.NeedsFreshPicture(), false);
-        Is("Forget clears physical input flag", HomeHands.OwnerMoved(), false);
-        Is("AGENT_INPUT_TAG non-zero", HomeHands.AGENT_INPUT_TAG != IntPtr.Zero, true);
+        Is("resume retains fresh picture fence", HomeHands.NeedsFreshPicture(), true);
+        Is("resume alone blocks click", Why(() => HomeHands.Click(50, 50, "left", 1)), "fresh_picture_required");
+        long failedCapture = HomeHands.BeginPicture(); // no successful completion
+        Is("failed capture retains fence", HomeHands.NeedsFreshPicture(), true);
+        HomeHands.MarkTakeover(true); HomeHands.Forget();
+        HomeHands.CompletePicture(failedCapture);
+        Is("late completion after another takeover retains fence", HomeHands.NeedsFreshPicture(), true);
+        HomeHands.CompletePicture(HomeHands.BeginPicture());
+        Is("successful current picture clears fence", HomeHands.NeedsFreshPicture(), false);
+        Is("action resumes after fresh picture", Why(() => HomeHands.Click(50, 50, "left", 1)), "");
+        Is("one click only", f.Count("mouse 2"), 1);
+        f = Fresh();
+        var g = f;
+        f.On = w => { if (g.Typed() == "abc") HomeHands.MarkTakeover(true); };
+        Is("stationary physical click breaks typing", Why(() => HomeHands.Type("abcdef")), "owner_moved_typing");
+        Is("no more letters after physical click", f.Typed(), "abc");
+        HomeHands.ResetStop();
+        Is("reset after takeover also needs fresh picture", HomeHands.NeedsFreshPicture(), true);
+        Is("agent tag non-zero", HomeHands.AGENT_INPUT_TAG != IntPtr.Zero, true);
     }
 }
