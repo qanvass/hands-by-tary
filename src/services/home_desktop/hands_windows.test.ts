@@ -219,6 +219,9 @@ test("words from the ears are read line by line", () => {
 
 test("elevated window error wording and overlay annotate/clear_annotations protocol", async () => {
     assert.match(handsErrorWords("elevated_window"), /Administrator/i);
+    assert.match(handsErrorWords("owner_physical_input"), HE_TOOK_IT);
+    assert.doesNotMatch(handsErrorWords("owner_physical_input"), /^You moved the mouse, /);
+    assert.match(handsErrorWords("fresh_picture_required"), /fresh picture/i);
     await withHelper({}, async (d, sent) => {
         await d.annotate!({ kind: "notice", x: 500, y: 100, text: "Checking...", color: "#38bdf8", durationMs: 2500 });
         await d.clearAnnotations!();

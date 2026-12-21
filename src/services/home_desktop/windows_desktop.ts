@@ -29,6 +29,8 @@ export const HE_IS_SPEAKING = "he spoke, so this step was not run. Listen to him
 
 /** The PC's refusals in plain words. These end the job: she must not keep going. */
 export function handsErrorWords(error: string): string {
+    if (error === "owner_physical_input") return "You moved the mouse or used the keyboard, so I stopped and let you have it.";
+    if (error === "fresh_picture_required") return "I need a fresh picture before I can safely act.";
     if (error === "owner_moved") return "You moved the mouse, so I stopped and let you have it.";
     if (error === "owner_moved_typing") return "You moved the mouse while I was typing, so I stopped partway and let you have it.";
     // No comma after "mouse": these words must never be taken for a step that may simply run again.
@@ -490,7 +492,7 @@ export async function openWindowsDesktop(
             return Boolean(a.stopped);
         },
         async resume() {
-            await ask("resume").catch(() => undefined);
+            await ask("resume");
         },
         async windowAt(x, y) {
             const a = (await ask("window_at", point(x, y))) as Answer & { window?: string };

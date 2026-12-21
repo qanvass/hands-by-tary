@@ -371,8 +371,9 @@ export async function runTalkSession(session: ComputerSession, connect: LiveConn
                 // He spoke: a new request. She may act again after a takeover, and old repeats are forgotten.
                 if (ev.text) opts.onHeard?.(ev.text);
                 if (yielded && !spoken.waiting) {
-                    yielded = false;
-                    await opts.resume?.().catch(() => undefined);
+                    // Do not replay a stale action: resume is permission to look again, not to act.
+                    try { await opts.resume?.(); yielded = !(await sendFrame(true)); }
+                    catch { yielded = true; }
                 }
                 attempts.clear();
                 continue;
@@ -467,9 +468,12 @@ export async function runTalkSession(session: ComputerSession, connect: LiveConn
                         // point. A still mouse alone does not prove that. Otherwise she looks again first.
                         const [underNow, frontNow] = await Promise.all([underPointer(desktop, call), opts.front?.().catch(() => "") ?? ""]);
                         const same = Boolean(under) && under === underNow && Boolean(frontBefore) && frontBefore === frontNow && !(await opts.mouseBusy().catch(() => true));
-                        if (!dropped()) await opts.resume?.().catch(() => undefined);
                         try {
-                            note = same ? await pressedAfter(desktop, call, await act(session, call, dropped), under) : dropped() || LOOK_AGAIN;
+                            // Legacy cursor-motion retry is safe only after a fresh delivered frame.
+                            // Physical click/key takeover has different wording and never enters this path.
+                            let fresh = false;
+                            if (same && !dropped()) { await opts.resume?.(); fresh = await sendFrame(true); }
+                            note = same && fresh && !dropped() ? await pressedAfter(desktop, call, await act(session, call, dropped), under) : dropped() || LOOK_AGAIN;
                             err = null;
                         } catch (second: any) {
                             err = second;

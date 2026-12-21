@@ -255,3 +255,23 @@ test("a talk nobody speaks into ends soon; one word from him keeps it open", asy
     await runTalkSession(newSession(fakeDesktop([])), model((_s, fire, n) => { if (n === 0) fire({ kind: "heard", text: "hello" }); }, blank()), fakeEars().ears, { ...fast, idleMs: 900, firstWordMs: 60 });
     assert.ok(Date.now() - t0 >= 850);
 });
+
+test("physical takeover never auto-retries; a failed post-resume frame keeps control yielded", async () => {
+    const log: string[] = [];
+    const seen = blank();
+    let physical = true, failFrame = false, resumes = 0;
+    const desktop = fakeDesktop(log, () => { if (physical) throw new Error("You moved the mouse or used the keyboard, so I stopped and let you have it."); });
+    const originalFrame = desktop.frame!;
+    desktop.frame = async () => { if (failFrame) throw new Error("capture failed"); return originalFrame(); };
+    const click = () => ({ kind: "calls", calls: [call("click", { x: 7, y: 7, intent: "OK" })] }) as LiveEvent;
+    await runTalkSession(newSession(desktop), model((_s, fire, n) => {
+        if (n === 0) fire(click());
+        else if (n === 1) { assert.equal(resumes, 0); physical = false; failFrame = true; fire({ kind: "heard", text: "go" }); fire(click()); }
+        else if (n === 2) { assert.deepEqual(log, []); failFrame = false; fire({ kind: "heard", text: "go again" }); fire(click()); }
+        else fire({ kind: "calls", calls: [call("end_session", { reason: "bye" })] });
+    }, seen), fakeEars().ears, { ...fast, front: async () => "notepad|Notes", mouseBusy: async () => false, resume: async () => { resumes++; } });
+    assert.equal(resumes, 2);
+    assert.deepEqual(log, ["click 7,7"]);
+    assert.match(seen.answers[0][0], /he took|you moved/i);
+    assert.ok(seen.answers[1][0].startsWith(HE_TOOK_OVER));
+});

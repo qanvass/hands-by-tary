@@ -100,11 +100,12 @@ while ($true) {
         # He spoke after this was asked for, or took the mouse.
         if ($acts -and -not $refused) {
             if ([HomeHands]::Halted()) { $refused = "he_spoke" }
-            elseif ([HomeHands]::OwnerMoved()) { $refused = "owner_moved" }
+            elseif ([HomeHands]::OwnerMoved()) { $refused = if ([HomeHands]::PhysicalTakeover()) { "owner_physical_input" } else { "owner_moved" } }
+            elseif ([HomeHands]::NeedsFreshPicture()) { $refused = "fresh_picture_required" }
         }
         if ($refused) {
             if ($acts) { $null = [HomeHands]::LetGo() }
-            if ($refused -eq "owner_moved") { [HomeHands]::HandVisible($false) }
+            if ($refused -in @("owner_moved", "owner_physical_input")) { [HomeHands]::HandVisible($false) }
             Send-Answer @{ id = $id; ok = $false; error = $refused }
             continue
         }

@@ -30,6 +30,7 @@ public static class HomeHands
     [DllImport("user32.dll", SetLastError = true)] static extern uint SendInput(uint n, INPUT[] inputs, int size);
     delegate IntPtr HookProc(int code, IntPtr wParam, IntPtr lParam);
     [DllImport("user32.dll", SetLastError = true)] static extern IntPtr SetWindowsHookEx(int id, HookProc fn, IntPtr mod, uint thread);
+    [DllImport("user32.dll", SetLastError = true)] static extern bool UnhookWindowsHookEx(IntPtr hook);
     [DllImport("user32.dll")] static extern IntPtr CallNextHookEx(IntPtr h, int code, IntPtr wParam, IntPtr lParam);
     [DllImport("user32.dll")] static extern bool SetWindowDisplayAffinity(IntPtr hwnd, uint dwAffinity);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr GetModuleHandle(string name);
@@ -241,16 +242,17 @@ public static class HomeHands
         if (stopped) throw new Exception("owner_stopped");
         if (Halted()) throw new Exception("he_spoke");
         if (pc.Locked()) throw new Exception("locked");
-        if (hisPhysicalInput) { needsFreshPicture = true; throw new Exception("owner_moved"); }
+        if (hisPhysicalInput) throw new Exception("owner_physical_input");
+        if (NeedsFreshPicture()) throw new Exception("fresh_picture_required");
         if (!HasCursorPosition) return;
         POINT p = pc.Cursor();
-        if (Math.Abs(p.X - LastX) > 12 || Math.Abs(p.Y - LastY) > 12) { needsFreshPicture = true; throw new Exception("owner_moved"); }
+        if (Math.Abs(p.X - LastX) > 12 || Math.Abs(p.Y - LastY) > 12) { MarkTakeover(false); throw new Exception("owner_moved"); }
     }
 
     /** The same refusals once part of the step has happened, in words that never read as "run it again". */
     static Exception Partway(Exception e, string what)
     {
-        if (e.Message == "owner_moved") return new Exception("owner_moved_partway");
+        if (e.Message == "owner_moved" || e.Message == "owner_physical_input" || e.Message == "fresh_picture_required") return new Exception("owner_moved_partway");
         if (e.Message == "he_spoke") return new Exception("he spoke, so I stopped partway through " + what + ". Listen to him first");
         return e;
     }
@@ -306,7 +308,7 @@ public static class HomeHands
         if (Width <= 0 || Height <= 0) throw new InvalidOperationException("No interactive desktop.");
         InitialLayout = MonitorLayout();
         // Without his Escape-twice stop she does not start at all.
-        if (!StartEscWatch()) throw new InvalidOperationException("Windows did not let me listen for Escape pressed twice, which is how you stop me, so my hands did not start.");
+        if (!StartEscWatch()) throw new InvalidOperationException("Windows did not let me start both keyboard (Escape stop) and mouse takeover hooks, so my hands did not start.");
         ReadClassicControls();
         if (!string.IsNullOrEmpty(handPng) && File.Exists(handPng))
         {
@@ -332,7 +334,7 @@ public static class HomeHands
     public static string Screenshot(int maxW)
     {
         CheckLayout();
-        needsFreshPicture = false;
+        long pictureGeneration = BeginPicture();
         {
             using (var full = new Bitmap(Width, Height, PixelFormat.Format24bppRgb))
             {
@@ -360,7 +362,9 @@ public static class HomeHands
                     // not image/png (400 INVALID_ARGUMENT, seen live in testing).
                     outBmp.Save(ms, ImageFormat.Png);
                     if (!ReferenceEquals(outBmp, full)) outBmp.Dispose();
-                    return Convert.ToBase64String(ms.ToArray());
+                    string picture = Convert.ToBase64String(ms.ToArray());
+                    CompletePicture(pictureGeneration);
+                    return picture;
                 }
             }
         }
@@ -374,7 +378,7 @@ public static class HomeHands
     public static string Frame(int maxW, int quality)
     {
         CheckLayout();
-        needsFreshPicture = false;
+        long pictureGeneration = BeginPicture();
         using (var full = new Bitmap(Width, Height, PixelFormat.Format24bppRgb))
         {
             using (var g = Graphics.FromImage(full)) g.CopyFromScreen(OriginX, OriginY, 0, 0, new Size(Width, Height));
@@ -395,7 +399,9 @@ public static class HomeHands
                 ep.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, (long)Math.Max(30, Math.Min(95, quality)));
                 outBmp.Save(ms, Jpeg(), ep);
                 if (!ReferenceEquals(outBmp, full)) outBmp.Dispose();
-                return Convert.ToBase64String(ms.ToArray());
+                string picture = Convert.ToBase64String(ms.ToArray());
+                CompletePicture(pictureGeneration);
+                return picture;
             }
         }
     }
@@ -512,23 +518,55 @@ public static class HomeHands
     /** He took the mouse or keyboard since her last action (click/scroll/key or >12 px move), or is moving it as she starts. */
     public static bool OwnerMoved()
     {
-        if (hisPhysicalInput) { needsFreshPicture = true; return true; }
+        if (hisPhysicalInput) return true;
         if (!HasCursorPosition)
         {
             // Nothing to compare with yet: a brief look whether it is moving now.
-            if (MouseBusy(100)) { needsFreshPicture = true; return true; }
+            if (MouseBusy(100)) { MarkTakeover(false); return true; }
             Remember();
             return false;
         }
         POINT p = pc.Cursor();
         bool moved = Math.Abs(p.X - LastX) > 12 || Math.Abs(p.Y - LastY) > 12;
-        if (moved) needsFreshPicture = true;
+        if (moved) MarkTakeover(false);
         return moved;
     }
 
-    /** True after human takeover until a fresh Screenshot/Frame/Observe or explicit resume clears it. */
+    // A resume never substitutes for an image. Match the successful capture to the input
+    // generation so a click/key arriving while a frame is captured cannot clear its fence.
+    static readonly object pictureLock = new object();
     static volatile bool needsFreshPicture;
+    static long pictureGeneration;
     public static bool NeedsFreshPicture() { return needsFreshPicture; }
+    public static bool PhysicalTakeover() { return hisPhysicalInput; }
+    internal static void MarkTakeover(bool physical)
+    {
+        lock (pictureLock)
+        {
+            if (physical) hisPhysicalInput = true;
+            needsFreshPicture = true;
+            pictureGeneration++;
+        }
+    }
+    internal static long BeginPicture() { lock (pictureLock) return pictureGeneration; }
+    internal static void CompletePicture(long generation)
+    {
+        lock (pictureLock)
+            if (generation == pictureGeneration && !hisPhysicalInput && !stopped) needsFreshPicture = false;
+    }
+    static void ResumePictureFence(bool resetStop)
+    {
+        lock (pictureLock)
+        {
+            if (hisPhysicalInput || needsFreshPicture || (resetStop && stopped))
+            {
+                needsFreshPicture = true;
+                pictureGeneration++;
+            }
+            hisPhysicalInput = false;
+            if (resetStop) stopped = false;
+        }
+    }
 
     /** Talk mode: is he moving the mouse right now (two looks, a moment apart)? Not knowing counts as yes. */
     public static bool MouseBusy(int ms)
@@ -632,7 +670,7 @@ public static class HomeHands
     }
 
     /** Talk mode: he took the mouse and then asked for something new, so she may act again from wherever it is. */
-    public static void Forget() { HasCursorPosition = false; hisPhysicalInput = false; needsFreshPicture = false; }
+    public static void Forget() { HasCursorPosition = false; ResumePictureFence(false); }
 
     static void Remember() { POINT p = pc.Cursor(); LastX = p.X; LastY = p.Y; HasCursorPosition = true; }
 
@@ -1048,9 +1086,11 @@ public static class HomeHands
         if (stopped) throw new Exception("owner_stopped");
         if (Halted()) throw new Exception(typed > 0 ? "he spoke, so the typing stopped after " + typed + " characters. Listen to him first" : "he_spoke");
         if (pc.Locked()) throw new Exception("locked");
-        if (hisKeys != keysBefore) throw new Exception("owner_typing");
+        if (hisKeys != keysBefore) { MarkTakeover(true); throw new Exception("owner_typing"); }
+        if (hisPhysicalInput) throw new Exception(typed > 0 ? "owner_moved_typing" : "owner_physical_input");
+        if (NeedsFreshPicture()) throw new Exception(typed > 0 ? "owner_moved_typing" : "fresh_picture_required");
         POINT now = pc.Cursor();
-        if (Math.Abs(now.X - mouseBefore.X) > 12 || Math.Abs(now.Y - mouseBefore.Y) > 12) throw new Exception(typed > 0 ? "owner_moved_typing" : "owner_moved");
+        if (Math.Abs(now.X - mouseBefore.X) > 12 || Math.Abs(now.Y - mouseBefore.Y) > 12) { MarkTakeover(false); throw new Exception(typed > 0 ? "owner_moved_typing" : "owner_moved"); }
         IntPtr front = pc.Front();
         if (front == typingIn) return;
         // Start hands over to its own search window at the first letter: that is the same place.
@@ -1324,7 +1364,9 @@ public static class HomeHands
     static volatile bool hisPhysicalInput;
     static volatile int hisMouseActions;
     public static bool Stopped() { return stopped; }
-    public static void ResetStop() { stopped = false; lastEscMs = -10000; hisPhysicalInput = false; needsFreshPicture = false; }
+    public static void ResetStop() { lastEscMs = -10000; ResumePictureFence(true); }
+
+    internal static bool HooksReady(IntPtr keyboard, IntPtr mouse) { return keyboard != IntPtr.Zero && mouse != IntPtr.Zero; }
 
     static bool StartEscWatch()
     {
@@ -1345,8 +1387,7 @@ public static class HomeHands
                         if (!injected && (k.vkCode < 0xAD || k.vkCode > 0xB7))
                         {
                             hisKeys++;
-                            hisPhysicalInput = true;
-                            needsFreshPicture = true;
+                            MarkTakeover(true);
                         }
                         if (k.vkCode == 0x1B && !injected)
                         {
@@ -1381,8 +1422,7 @@ public static class HomeHands
                             if (!injected)
                             {
                                 hisMouseActions++;
-                                hisPhysicalInput = true;
-                                needsFreshPicture = true;
+                                MarkTakeover(true);
                             }
                         }
                     }
@@ -1398,12 +1438,21 @@ public static class HomeHands
                     mHook = SetWindowsHookEx(14, mouseProc, mod, 0);
             }
             catch { }
+            if (!HooksReady(kHook, mHook))
+            {
+                if (kHook != IntPtr.Zero) UnhookWindowsHookEx(kHook);
+                if (mHook != IntPtr.Zero) UnhookWindowsHookEx(mHook);
+                kHook = mHook = IntPtr.Zero;
+                set.Set();
+                return;
+            }
             set.Set();
-            if (kHook != IntPtr.Zero) Application.Run(); // message loop the hooks need
+            try { Application.Run(); } // message loop the hooks need
+            finally { UnhookWindowsHookEx(kHook); UnhookWindowsHookEx(mHook); }
         });
         t.IsBackground = true;
         t.Start();
-        return set.WaitOne(5000) && kHook != IntPtr.Zero;
+        return set.WaitOne(5000) && HooksReady(kHook, mHook);
     }
 
     // ---- Numbered controls: she names a control by its number instead of by pixels ----------
