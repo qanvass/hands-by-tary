@@ -148,7 +148,12 @@ while ($true) {
             "foreground" { $out.foreground = [HomeHands]::Foreground($r.look -eq $true) }
             "settle" { $out.ms = [HomeHands]::Settle([int]$r.minMs, [int]$r.maxMs) }
             "hand" { [HomeHands]::HandVisible([bool]$r.visible) }
-            "quit" { $null = [HomeHands]::LetGo(); Send-Answer $out; exit 0 }
+            "annotate" {
+                [HomeHands]::Annotate([string]$r.kind, $x, $y, [int]$r.x2, [int]$r.y2, [string]$r.text, [string]$r.color, [int]$r.durationMs)
+            }
+            "clear_annotations" { [HomeHands]::ClearAnnotations() }
+            "needs_fresh_picture" { $out.needsFreshPicture = [HomeHands]::NeedsFreshPicture() }
+            "quit" { $null = [HomeHands]::LetGo(); [HomeHands]::ClearAnnotations(); Send-Answer $out; exit 0 }
             default { throw "unknown op '$($r.op)'" }
         }
         Send-Answer $out

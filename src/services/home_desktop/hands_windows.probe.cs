@@ -47,7 +47,7 @@ public static class HandsProbe
 
     public static string[] Run()
     {
-        Pressing(); Dragging(); Typing(); OtherWindows(); Asking(); Points(); Lines(); Echo();
+        Pressing(); Dragging(); Typing(); OtherWindows(); Asking(); Points(); Lines(); Echo(); SkydiveParity();
         return bad.ToArray();
     }
 
@@ -293,5 +293,21 @@ public static class HandsProbe
         // The speakers are turned up: one mistake at most, then it has learned the room.
         q = new Room(); q.Say(4000, 1500); q.Hear(0.05, 0, 1500); q.Say(4000, 3000); q.Hear(0.5, 0, 4000); int first = q.Barges;
         q.Say(4000, 3000); q.Hear(0.5, 0, 4000); Is("learns a louder room, " + first + " then " + q.Barges, first <= 1 && q.Barges == first, true);
+    }
+
+    static void SkydiveParity()
+    {
+        // Physical mouse click/scroll or key (via WH_MOUSE_LL / WH_KEYBOARD_LL) stops her immediately and sets fresh-picture fence.
+        var f = Fresh();
+        Is("fresh picture initially false", HomeHands.NeedsFreshPicture(), false);
+        Set("hisPhysicalInput", true);
+        Is("physical input triggers OwnerMoved", HomeHands.OwnerMoved(), true);
+        Is("physical input sets NeedsFreshPicture", HomeHands.NeedsFreshPicture(), true);
+        Is("physical input blocks click", Why(() => HomeHands.Click(50, 50, "left", 1)), "owner_moved");
+        Is("no click sent after physical takeover", f.Count("mouse 2"), 0);
+        HomeHands.Forget();
+        Is("Forget clears NeedsFreshPicture", HomeHands.NeedsFreshPicture(), false);
+        Is("Forget clears physical input flag", HomeHands.OwnerMoved(), false);
+        Is("AGENT_INPUT_TAG non-zero", HomeHands.AGENT_INPUT_TAG != IntPtr.Zero, true);
     }
 }

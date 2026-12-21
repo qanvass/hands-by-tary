@@ -37,6 +37,7 @@ export function handsErrorWords(error: string): string {
     if (error === "owner_typing") return "You used the keyboard while I was typing, so I stopped partway and let you have it.";
     if (error === "owner_stopped") return "You pressed Escape twice, so I stopped and left your PC alone.";
     if (error === "locked") return "Your PC is locked or showing a Windows security prompt, so I did not touch it.";
+    if (error === "elevated_window") return "That window is running as Administrator, so Windows will not let me click or type in it. Please handle that window yourself.";
     return error;
 }
 
@@ -232,6 +233,10 @@ export type HomeDesktop = CloudDesktop & {
     mouseBusy(): Promise<boolean>;
     /** Open a web address in his default browser (http and https only). */
     openUrl(url: string): Promise<void>;
+    /** Draw a click-through, capture-excluded annotation or notice pill on screen. */
+    annotate?(opts: { kind: "box" | "circle" | "arrow" | "label" | "notice"; x?: number; y?: number; x2?: number; y2?: number; text?: string; color?: string; durationMs?: number }): Promise<void>;
+    /** Clear all on-screen annotations and notice pills. */
+    clearAnnotations?(): Promise<void>;
     close(): void;
 };
 
@@ -525,6 +530,24 @@ export async function openWindowsDesktop(
         },
         async pause() {
             await ask("hand", { visible: false }).catch(() => undefined);
+            await ask("clear_annotations").catch(() => undefined);
+        },
+        async annotate(opts) {
+            const p1 = point(opts.x ?? 500, opts.y ?? 500);
+            const p2 = point(opts.x2 ?? opts.x ?? 500, opts.y2 ?? opts.y ?? 500);
+            await ask("annotate", {
+                kind: opts.kind,
+                x: p1.x,
+                y: p1.y,
+                x2: p2.x,
+                y2: p2.y,
+                text: opts.text ?? "",
+                color: opts.color ?? "",
+                durationMs: opts.durationMs ?? 4000,
+            }).catch(() => undefined);
+        },
+        async clearAnnotations() {
+            await ask("clear_annotations").catch(() => undefined);
         },
         close() {
             try {

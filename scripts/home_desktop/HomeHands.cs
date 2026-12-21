@@ -31,8 +31,18 @@ public static class HomeHands
     delegate IntPtr HookProc(int code, IntPtr wParam, IntPtr lParam);
     [DllImport("user32.dll", SetLastError = true)] static extern IntPtr SetWindowsHookEx(int id, HookProc fn, IntPtr mod, uint thread);
     [DllImport("user32.dll")] static extern IntPtr CallNextHookEx(IntPtr h, int code, IntPtr wParam, IntPtr lParam);
+    [DllImport("user32.dll")] static extern bool SetWindowDisplayAffinity(IntPtr hwnd, uint dwAffinity);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr GetModuleHandle(string name);
+    [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
+    [DllImport("kernel32.dll", SetLastError = true)] static extern bool CloseHandle(IntPtr h);
+    [DllImport("advapi32.dll", SetLastError = true)] static extern bool OpenProcessToken(IntPtr proc, uint access, out IntPtr token);
+    [DllImport("advapi32.dll", SetLastError = true)] static extern bool GetTokenInformation(IntPtr token, int infoClass, out int info, int len, out int retLen);
     [StructLayout(LayoutKind.Sequential)] struct KBDLLHOOKSTRUCT { public uint vkCode; public uint scanCode; public uint flags; public uint time; public IntPtr extra; }
+    [StructLayout(LayoutKind.Sequential)] struct MSLLHOOKSTRUCT { public POINT pt; public uint mouseData; public uint flags; public uint time; public IntPtr extra; }
+
+    // Private extra-info tag stamped on every SendInput call so low-level hooks distinguish Tary's own input from physical human input.
+    internal static readonly IntPtr AGENT_INPUT_TAG = new IntPtr(0x54415259);
+    const uint WDA_EXCLUDEFROMCAPTURE = 0x00000011;
 
     [StructLayout(LayoutKind.Sequential)] struct MOUSEINPUT { public int dx; public int dy; public uint mouseData; public uint dwFlags; public uint time; public IntPtr dwExtraInfo; }
     [StructLayout(LayoutKind.Sequential)] struct KEYBDINPUT { public ushort wVk; public ushort wScan; public uint dwFlags; public uint time; public IntPtr dwExtraInfo; }
@@ -63,9 +73,82 @@ public static class HomeHands
     static void SendChecked(INPUT[] inputs)
     {
         if (SendInput((uint)inputs.Length, inputs, Marshal.SizeOf(typeof(INPUT))) != inputs.Length)
+        {
+            IntPtr fg = GetForegroundWindow();
+            if (fg != IntPtr.Zero && IsElevatedWindow(fg))
+                throw new InvalidOperationException("elevated_window");
             throw new InvalidOperationException("Windows rejected input (possibly a protected or elevated window).");
+        }
     }
+
+    // ---- Elevated / UIPI window integrity cache (3-second TTL per PID) -----------------------
+    static readonly object integrityLock = new object();
+    static readonly Dictionary<uint, long> integrityExpires = new Dictionary<uint, long>();
+    static readonly Dictionary<uint, bool> integrityElevated = new Dictionary<uint, bool>();
+    static bool selfElevatedChecked;
+    static bool selfElevated;
+
+    static bool IsProcessElevated(IntPtr procHandle)
+    {
+        IntPtr token = IntPtr.Zero;
+        if (!OpenProcessToken(procHandle, 0x0008 /* TOKEN_QUERY */, out token)) return false;
+        try
+        {
+            int elev = 0, retLen = 0;
+            if (GetTokenInformation(token, 20 /* TokenElevation */, out elev, sizeof(int), out retLen))
+                return elev != 0;
+            return false;
+        }
+        finally { CloseHandle(token); }
+    }
+
+    static bool IsSelfElevated()
+    {
+        if (!selfElevatedChecked)
+        {
+            try { selfElevated = IsProcessElevated(System.Diagnostics.Process.GetCurrentProcess().Handle); } catch { selfElevated = false; }
+            selfElevatedChecked = true;
+        }
+        return selfElevated;
+    }
+
+    /** True when `hwnd` belongs to an elevated (Administrator) process while Tary is running non-elevated. */
+    public static bool IsElevatedWindow(IntPtr hwnd)
+    {
+        if (hwnd == IntPtr.Zero || IsSelfElevated()) return false;
+        uint pid = 0;
+        GetWindowThreadProcessId(hwnd, out pid);
+        if (pid == 0 || pid == (uint)System.Diagnostics.Process.GetCurrentProcess().Id) return false;
+        long now = Environment.TickCount;
+        lock (integrityLock)
+        {
+            long exp;
+            bool cached;
+            if (integrityExpires.TryGetValue(pid, out exp) && now - exp < 0 && integrityElevated.TryGetValue(pid, out cached))
+                return cached;
+        }
+        bool elevated = false;
+        IntPtr hProc = OpenProcess(0x1000 /* PROCESS_QUERY_LIMITED_INFORMATION */, false, pid);
+        if (hProc == IntPtr.Zero)
+        {
+            // ERROR_ACCESS_DENIED (5) when querying another desktop window's process usually means higher integrity/PPL.
+            if (Marshal.GetLastWin32Error() == 5) elevated = true;
+        }
+        else
+        {
+            try { elevated = IsProcessElevated(hProc); }
+            finally { CloseHandle(hProc); }
+        }
+        lock (integrityLock)
+        {
+            integrityExpires[pid] = now + 3000;
+            integrityElevated[pid] = elevated;
+        }
+        return elevated;
+    }
+
     static HandForm hand;
+    static OverlayForm overlay;
 
     /** Everything that reads or moves the real mouse, keyboard and windows, in one place, so a test can run every rule below without touching either. */
     internal class Pc
@@ -75,7 +158,7 @@ public static class HomeHands
         public virtual void Mouse(uint flags, uint data)
         {
             var i = new INPUT[1];
-            i[0].type = MOUSE; i[0].u.mi.dwFlags = flags; i[0].u.mi.mouseData = data;
+            i[0].type = MOUSE; i[0].u.mi.dwFlags = flags; i[0].u.mi.mouseData = data; i[0].u.mi.dwExtraInfo = AGENT_INPUT_TAG;
             SendChecked(i);
         }
         public virtual void Key(ushort vk, bool up)
@@ -84,15 +167,15 @@ public static class HomeHands
             i[0].type = KEYBOARD; i[0].u.ki.wVk = vk;
             uint f = up ? KEYUP : 0;
             if (vk == 0x2E || vk == 0x2D || (vk >= 0x21 && vk <= 0x28) || vk == 0x5B) f |= EXTENDED;
-            i[0].u.ki.dwFlags = f;
+            i[0].u.ki.dwFlags = f; i[0].u.ki.dwExtraInfo = AGENT_INPUT_TAG;
             SendChecked(i);
         }
         /** Typed as a Unicode character, so the keyboard layout does not matter. */
         public virtual void Letter(char c)
         {
             var i = new INPUT[2];
-            i[0].type = KEYBOARD; i[0].u.ki.wScan = c; i[0].u.ki.dwFlags = UNICODE;
-            i[1].type = KEYBOARD; i[1].u.ki.wScan = c; i[1].u.ki.dwFlags = UNICODE | KEYUP;
+            i[0].type = KEYBOARD; i[0].u.ki.wScan = c; i[0].u.ki.dwFlags = UNICODE; i[0].u.ki.dwExtraInfo = AGENT_INPUT_TAG;
+            i[1].type = KEYBOARD; i[1].u.ki.wScan = c; i[1].u.ki.dwFlags = UNICODE | KEYUP; i[1].u.ki.dwExtraInfo = AGENT_INPUT_TAG;
             SendChecked(i);
         }
         public virtual void Layout() { CheckLayout(); }
@@ -152,15 +235,16 @@ public static class HomeHands
         }
     }
 
-    /** Asked right before anything is pressed: he has not stopped her, spoken, locked the PC or taken the mouse. */
+    /** Asked right before anything is pressed: he has not stopped her, spoken, locked the PC or taken the mouse/keyboard. */
     static void StillOurs()
     {
         if (stopped) throw new Exception("owner_stopped");
         if (Halted()) throw new Exception("he_spoke");
         if (pc.Locked()) throw new Exception("locked");
+        if (hisPhysicalInput) { needsFreshPicture = true; throw new Exception("owner_moved"); }
         if (!HasCursorPosition) return;
         POINT p = pc.Cursor();
-        if (Math.Abs(p.X - LastX) > 12 || Math.Abs(p.Y - LastY) > 12) throw new Exception("owner_moved");
+        if (Math.Abs(p.X - LastX) > 12 || Math.Abs(p.Y - LastY) > 12) { needsFreshPicture = true; throw new Exception("owner_moved"); }
     }
 
     /** The same refusals once part of the step has happened, in words that never read as "run it again". */
@@ -248,6 +332,7 @@ public static class HomeHands
     public static string Screenshot(int maxW)
     {
         CheckLayout();
+        needsFreshPicture = false;
         {
             using (var full = new Bitmap(Width, Height, PixelFormat.Format24bppRgb))
             {
@@ -289,6 +374,7 @@ public static class HomeHands
     public static string Frame(int maxW, int quality)
     {
         CheckLayout();
+        needsFreshPicture = false;
         using (var full = new Bitmap(Width, Height, PixelFormat.Format24bppRgb))
         {
             using (var g = Graphics.FromImage(full)) g.CopyFromScreen(OriginX, OriginY, 0, 0, new Size(Width, Height));
@@ -423,19 +509,26 @@ public static class HomeHands
 
     public static int LastX = -1, LastY = -1;
 
-    /** He took the mouse since her last action (more than 12 px from where she left it), or is moving it as she starts. */
+    /** He took the mouse or keyboard since her last action (click/scroll/key or >12 px move), or is moving it as she starts. */
     public static bool OwnerMoved()
     {
+        if (hisPhysicalInput) { needsFreshPicture = true; return true; }
         if (!HasCursorPosition)
         {
             // Nothing to compare with yet: a brief look whether it is moving now.
-            if (MouseBusy(100)) return true;
+            if (MouseBusy(100)) { needsFreshPicture = true; return true; }
             Remember();
             return false;
         }
         POINT p = pc.Cursor();
-        return Math.Abs(p.X - LastX) > 12 || Math.Abs(p.Y - LastY) > 12;
+        bool moved = Math.Abs(p.X - LastX) > 12 || Math.Abs(p.Y - LastY) > 12;
+        if (moved) needsFreshPicture = true;
+        return moved;
     }
+
+    /** True after human takeover until a fresh Screenshot/Frame/Observe or explicit resume clears it. */
+    static volatile bool needsFreshPicture;
+    public static bool NeedsFreshPicture() { return needsFreshPicture; }
 
     /** Talk mode: is he moving the mouse right now (two looks, a moment apart)? Not knowing counts as yes. */
     public static bool MouseBusy(int ms)
@@ -539,7 +632,7 @@ public static class HomeHands
     }
 
     /** Talk mode: he took the mouse and then asked for something new, so she may act again from wherever it is. */
-    public static void Forget() { HasCursorPosition = false; }
+    public static void Forget() { HasCursorPosition = false; hisPhysicalInput = false; needsFreshPicture = false; }
 
     static void Remember() { POINT p = pc.Cursor(); LastX = p.X; LastY = p.Y; HasCursorPosition = true; }
 
@@ -1221,19 +1314,22 @@ public static class HomeHands
     }
 
 
-    // ---- Stop: he presses the physical Escape key twice within one second -------------------
-    // A low-level keyboard hook on its own thread. Keys Tary sends herself carry the INJECTED
-    // flag and are ignored, so only his real keyboard can stop her. Once stopped, every action
-    // is refused until a new job resets it.
-    static HookProc escProc; // kept alive so the GC never frees the hook callback
+    // ---- Stop & physical input takeover (WH_KEYBOARD_LL + WH_MOUSE_LL) ----------------------
+    // Low-level keyboard and mouse hooks on their own thread. Events Tary sends carry both the
+    // INJECTED flag and AGENT_INPUT_TAG so only physical human input can trigger takeover or stop.
+    static HookProc escProc; // kept alive so the GC never frees the keyboard hook callback
+    static HookProc mouseProc; // kept alive so the GC never frees the mouse hook callback
     static long lastEscMs = -10000;
     static volatile bool stopped;
+    static volatile bool hisPhysicalInput;
+    static volatile int hisMouseActions;
     public static bool Stopped() { return stopped; }
-    public static void ResetStop() { stopped = false; lastEscMs = -10000; }
+    public static void ResetStop() { stopped = false; lastEscMs = -10000; hisPhysicalInput = false; needsFreshPicture = false; }
 
     static bool StartEscWatch()
     {
-        IntPtr hook = IntPtr.Zero;
+        IntPtr kHook = IntPtr.Zero;
+        IntPtr mHook = IntPtr.Zero;
         var set = new ManualResetEvent(false);
         var t = new Thread(() =>
         {
@@ -1244,9 +1340,14 @@ public static class HomeHands
                     if (code >= 0 && (wParam.ToInt32() == 0x100 || wParam.ToInt32() == 0x104))
                     {
                         var k = (KBDLLHOOKSTRUCT)Marshal.PtrToStructure(lParam, typeof(KBDLLHOOKSTRUCT));
-                        bool injected = (k.flags & 0x10) != 0;
-                        // His own typing (not the volume and media keys) while she types is him taking over.
-                        if (!injected && (k.vkCode < 0xAD || k.vkCode > 0xB7)) hisKeys++;
+                        bool injected = (k.flags & 0x10) != 0 || k.extra == AGENT_INPUT_TAG;
+                        // His own typing (not the volume and media keys) is him taking over.
+                        if (!injected && (k.vkCode < 0xAD || k.vkCode > 0xB7))
+                        {
+                            hisKeys++;
+                            hisPhysicalInput = true;
+                            needsFreshPicture = true;
+                        }
                         if (k.vkCode == 0x1B && !injected)
                         {
                             long now = Environment.TickCount;
@@ -1255,6 +1356,7 @@ public static class HomeHands
                                 stopped = true;
                                 ThreadPool.QueueUserWorkItem(_ => LetGo());
                                 var h = hand; if (h != null) try { h.BeginInvoke((MethodInvoker)(() => h.SetShown(false))); } catch { }
+                                ClearAnnotations();
                             }
                             lastEscMs = now;
                         }
@@ -1263,13 +1365,45 @@ public static class HomeHands
                 catch { }
                 return CallNextHookEx(IntPtr.Zero, code, wParam, lParam);
             };
-            try { hook = SetWindowsHookEx(13, escProc, GetModuleHandle(null), 0); } catch { }
+            mouseProc = (code, wParam, lParam) =>
+            {
+                try
+                {
+                    if (code >= 0)
+                    {
+                        int msg = wParam.ToInt32();
+                        // Physical mouse button press or scroll wheel = immediate human takeover even without 12px cursor travel.
+                        bool isClickOrScroll = msg == 0x0201 || msg == 0x0204 || msg == 0x0207 || msg == 0x020B || msg == 0x020A || msg == 0x020E;
+                        if (isClickOrScroll)
+                        {
+                            var m = (MSLLHOOKSTRUCT)Marshal.PtrToStructure(lParam, typeof(MSLLHOOKSTRUCT));
+                            bool injected = (m.flags & 0x01) != 0 || m.extra == AGENT_INPUT_TAG;
+                            if (!injected)
+                            {
+                                hisMouseActions++;
+                                hisPhysicalInput = true;
+                                needsFreshPicture = true;
+                            }
+                        }
+                    }
+                }
+                catch { }
+                return CallNextHookEx(IntPtr.Zero, code, wParam, lParam);
+            };
+            try
+            {
+                IntPtr mod = GetModuleHandle(null);
+                kHook = SetWindowsHookEx(13, escProc, mod, 0);
+                if (kHook != IntPtr.Zero)
+                    mHook = SetWindowsHookEx(14, mouseProc, mod, 0);
+            }
+            catch { }
             set.Set();
-            if (hook != IntPtr.Zero) Application.Run(); // message loop the hook needs
+            if (kHook != IntPtr.Zero) Application.Run(); // message loop the hooks need
         });
         t.IsBackground = true;
         t.Start();
-        return set.WaitOne(5000) && hook != IntPtr.Zero;
+        return set.WaitOne(5000) && kHook != IntPtr.Zero;
     }
 
     // ---- Numbered controls: she names a control by its number instead of by pixels ----------
@@ -1463,11 +1597,11 @@ public static class HomeHands
         return "toggled, now " + (now == ToggleState.On ? "ON" : "OFF");
     }
 
-    /** Hides her hand for one capture. Returns true if it was showing (so it must come back). */
+    /** Hides her hand for one capture unless WDA_EXCLUDEFROMCAPTURE is active (zero flicker, 0 ms wait). */
     static bool HideHandForCapture()
     {
         var h = hand;
-        if (h == null || !h.IsShown) return false;
+        if (h == null || !h.IsShown || h.CaptureExcluded) return false;
         try { h.Invoke((MethodInvoker)(() => h.SetShown(false))); } catch { return false; }
         Thread.Sleep(34); // two display frames, so the screen no longer shows it
         return true;
@@ -1491,13 +1625,64 @@ public static class HomeHands
         if (hand == null) return;
         try { hand.Invoke((MethodInvoker)(() => hand.SetShown(visible))); } catch { }
     }
+
+    // ---- Live On-Screen Annotations & Safety Notice Pill (WDA_EXCLUDEFROMCAPTURE) -----------
+    static readonly object overlayLock = new object();
+    static void EnsureOverlay()
+    {
+        if (overlay != null) return;
+        lock (overlayLock)
+        {
+            if (overlay != null) return;
+            var ready = new ManualResetEvent(false);
+            var t = new Thread(() =>
+            {
+                overlay = new OverlayForm(OriginX, OriginY, Width, Height);
+                overlay.HandleCreated += (s, e) => ready.Set();
+                Application.Run(overlay);
+            });
+            t.IsBackground = true;
+            t.SetApartmentState(ApartmentState.STA);
+            t.Start();
+            ready.WaitOne(3000);
+        }
+    }
+
+    /** Draw a click-through, capture-excluded annotation (box, circle, arrow, label, notice) on the screen. */
+    public static void Annotate(string kind, int x, int y, int x2, int y2, string text, string colorHex, int durationMs)
+    {
+        EnsureOverlay();
+        var o = overlay;
+        if (o == null) return;
+        POINT p1 = ToScreen(x, y);
+        POINT p2 = ToScreen(x2, y2);
+        try
+        {
+            o.BeginInvoke((MethodInvoker)(() => o.AddItem(kind ?? "box", p1.X - OriginX, p1.Y - OriginY, p2.X - OriginX, p2.Y - OriginY, text ?? "", colorHex ?? "", durationMs)));
+        }
+        catch { }
+    }
+
+    /** Clear all on-screen annotations and safety notice pills immediately. */
+    public static void ClearAnnotations()
+    {
+        var o = overlay;
+        if (o == null) return;
+        try { o.BeginInvoke((MethodInvoker)(() => o.ClearAll())); } catch { }
+    }
+
+    internal static bool ExcludeWindowFromCapture(IntPtr hwnd)
+    {
+        try { return SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE); } catch { return false; }
+    }
 }
 
-/** Her hand: a small always-on-top window that clicks pass straight through. */
+/** Her hand: a small always-on-top window that clicks pass straight through and screenshots exclude. */
 public class HandForm : Form
 {
     readonly Point tip;
     public bool IsShown;
+    public bool CaptureExcluded;
 
     public HandForm(string png)
     {
@@ -1515,6 +1700,12 @@ public class HandForm : Form
         tip = new Point(3, 3);
         Location = new Point(-2000, -2000);
         Opacity = 0;
+    }
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        CaptureExcluded = HomeHands.ExcludeWindowFromCapture(Handle);
     }
 
     protected override CreateParams CreateParams
@@ -1541,6 +1732,160 @@ public class HandForm : Form
         IsShown = v;
         Opacity = v ? 1 : 0;
         if (v) TopMost = true;
+    }
+}
+
+/** Full-desktop click-through annotation & safety-notice overlay, invisible to Tary's own screenshots. */
+public class OverlayForm : Form
+{
+    class Item
+    {
+        public string Kind, Text;
+        public int X1, Y1, X2, Y2;
+        public Color Color;
+        public long ExpiresAt;
+    }
+    readonly List<Item> items = new List<Item>();
+    readonly System.Windows.Forms.Timer pruneTimer;
+
+    public OverlayForm(int originX, int originY, int width, int height)
+    {
+        FormBorderStyle = FormBorderStyle.None;
+        ShowInTaskbar = false;
+        TopMost = true;
+        StartPosition = FormStartPosition.Manual;
+        Bounds = new Rectangle(originX, originY, Math.Max(1, width), Math.Max(1, height));
+        BackColor = Color.Magenta;
+        TransparencyKey = Color.Magenta;
+        DoubleBuffered = true;
+        Opacity = 0;
+        pruneTimer = new System.Windows.Forms.Timer();
+        pruneTimer.Interval = 250;
+        pruneTimer.Tick += (s, e) => Prune();
+        pruneTimer.Start();
+    }
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        HomeHands.ExcludeWindowFromCapture(Handle);
+    }
+
+    protected override CreateParams CreateParams
+    {
+        get
+        {
+            var cp = base.CreateParams;
+            cp.ExStyle |= 0x80000 | 0x20 | 0x80 | 0x8000000;
+            return cp;
+        }
+    }
+
+    protected override bool ShowWithoutActivation { get { return true; } }
+
+    static Color ParseColor(string hex)
+    {
+        try { if (!string.IsNullOrEmpty(hex)) return ColorTranslator.FromHtml(hex); } catch { }
+        return Color.FromArgb(255, 56, 189, 248); // Tary sky-blue accent
+    }
+
+    public void AddItem(string kind, int x1, int y1, int x2, int y2, string text, string colorHex, int durationMs)
+    {
+        long exp = durationMs > 0 ? Environment.TickCount + durationMs : 0;
+        if (kind == "notice") items.RemoveAll(it => it.Kind == "notice");
+        items.Add(new Item { Kind = kind.ToLowerInvariant(), X1 = x1, Y1 = y1, X2 = x2, Y2 = y2, Text = text, Color = ParseColor(colorHex), ExpiresAt = exp });
+        Opacity = 1;
+        TopMost = true;
+        Invalidate();
+    }
+
+    public void ClearAll()
+    {
+        items.Clear();
+        Opacity = 0;
+        Invalidate();
+    }
+
+    void Prune()
+    {
+        if (items.Count == 0) return;
+        long now = Environment.TickCount;
+        int removed = items.RemoveAll(it => it.ExpiresAt > 0 && now - it.ExpiresAt >= 0);
+        if (removed > 0)
+        {
+            if (items.Count == 0) Opacity = 0;
+            Invalidate();
+        }
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        base.OnPaint(e);
+        if (items.Count == 0) return;
+        var g = e.Graphics;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        using (var font = new Font("Segoe UI", 11f, FontStyle.Bold))
+        {
+            foreach (var it in items)
+            {
+                using (var pen = new Pen(it.Color, 3f))
+                using (var brush = new SolidBrush(it.Color))
+                {
+                    if (it.Kind == "box" || it.Kind == "rect")
+                    {
+                        int rx = Math.Min(it.X1, it.X2), ry = Math.Min(it.Y1, it.Y2);
+                        int rw = Math.Max(20, Math.Abs(it.X2 - it.X1)), rh = Math.Max(20, Math.Abs(it.Y2 - it.Y1));
+                        g.DrawRectangle(pen, rx, ry, rw, rh);
+                        if (!string.IsNullOrEmpty(it.Text)) DrawTag(g, font, it.Text, rx, Math.Max(4, ry - 26), it.Color);
+                    }
+                    else if (it.Kind == "circle")
+                    {
+                        int r = Math.Max(16, (int)Math.Sqrt((it.X2 - it.X1) * (it.X2 - it.X1) + (it.Y2 - it.Y1) * (it.Y2 - it.Y1)));
+                        if (it.X2 == it.X1 && it.Y2 == it.Y1) r = 28;
+                        g.DrawEllipse(pen, it.X1 - r, it.Y1 - r, r * 2, r * 2);
+                        if (!string.IsNullOrEmpty(it.Text)) DrawTag(g, font, it.Text, it.X1 - r, Math.Max(4, it.Y1 - r - 26), it.Color);
+                    }
+                    else if (it.Kind == "arrow" || it.Kind == "line")
+                    {
+                        if (it.Kind == "arrow") pen.EndCap = LineCap.ArrowAnchor;
+                        g.DrawLine(pen, it.X1, it.Y1, it.X2, it.Y2);
+                        if (!string.IsNullOrEmpty(it.Text)) DrawTag(g, font, it.Text, it.X1, Math.Max(4, it.Y1 - 26), it.Color);
+                    }
+                    else if (it.Kind == "notice")
+                    {
+                        string msg = string.IsNullOrEmpty(it.Text) ? "Tary Hands active" : it.Text;
+                        SizeF sz = g.MeasureString(msg, font);
+                        int pw = (int)sz.Width + 28, ph = (int)sz.Height + 14;
+                        int px = (Width - pw) / 2, py = 24;
+                        using (var bg = new SolidBrush(Color.FromArgb(245, 32, 34, 38)))
+                        using (var fg = new SolidBrush(Color.White))
+                        {
+                            g.FillRectangle(bg, px, py, pw, ph);
+                            g.DrawRectangle(pen, px, py, pw, ph);
+                            g.DrawString(msg, font, fg, px + 14, py + 7);
+                        }
+                    }
+                    else
+                    {
+                        DrawTag(g, font, string.IsNullOrEmpty(it.Text) ? "Here" : it.Text, it.X1, it.Y1, it.Color);
+                    }
+                }
+            }
+        }
+    }
+
+    static void DrawTag(Graphics g, Font font, string text, int x, int y, Color accent)
+    {
+        SizeF sz = g.MeasureString(text, font);
+        int pw = (int)sz.Width + 14, ph = (int)sz.Height + 6;
+        using (var bg = new SolidBrush(Color.FromArgb(240, 24, 26, 30)))
+        using (var border = new Pen(accent, 1.5f))
+        using (var fg = new SolidBrush(Color.White))
+        {
+            g.FillRectangle(bg, x, y, pw, ph);
+            g.DrawRectangle(border, x, y, pw, ph);
+            g.DrawString(text, font, fg, x + 7, y + 3);
+        }
     }
 }
 

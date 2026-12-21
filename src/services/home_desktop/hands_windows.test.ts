@@ -216,3 +216,17 @@ test("words from the ears are read line by line", () => {
     for (const piece of ["rea", "dy\r\nbar", "ge\nbarge\n", "half"]) read(piece);
     assert.deepEqual(got, ["ready", "barge", "barge"]);
 });
+
+test("elevated window error wording and overlay annotate/clear_annotations protocol", async () => {
+    assert.match(handsErrorWords("elevated_window"), /Administrator/i);
+    await withHelper({}, async (d, sent) => {
+        await d.annotate!({ kind: "notice", x: 500, y: 100, text: "Checking...", color: "#38bdf8", durationMs: 2500 });
+        await d.clearAnnotations!();
+        await soon();
+        const ann = sent().find((s) => s.op === "annotate");
+        assert.equal(ann.kind, "notice");
+        assert.equal(ann.text, "Checking...");
+        assert.equal(ann.durationMs, 2500);
+        assert.ok(sent().some((s) => s.op === "clear_annotations"));
+    });
+});
